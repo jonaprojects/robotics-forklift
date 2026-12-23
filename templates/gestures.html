@@ -1,0 +1,824 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>EV3 Drive Studio — Hand Gesture Control</title>
+  {% include "_theme.html" %}
+  <style>
+    .container {
+      max-width: 1320px;
+      margin: 0 auto;
+      padding: 20px 24px 36px;
+    }
+
+    .layout {
+      display: grid;
+      grid-template-columns: minmax(0, 1.55fr) minmax(300px, 0.85fr);
+      gap: 18px;
+      align-items: start;
+    }
+
+    @media (max-width: 960px) {
+      .layout { grid-template-columns: 1fr; }
+    }
+
+    .stage-card {
+      padding: 14px;
+    }
+
+    .viewport {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      background: #04070e;
+      border-radius: var(--radius-md);
+      overflow: hidden;
+      border: 1px solid var(--border);
+    }
+
+    .viewport video,
+    .viewport canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      transform: scaleX(-1); /* Mirror for intuitive steering */
+    }
+
+    .hud-top {
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      right: 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      pointer-events: none;
+      z-index: 5;
+    }
+
+    .hud-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      background: rgba(8, 11, 18, 0.78);
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      font-family: var(--font-mono);
+      font-size: 0.78rem;
+      color: var(--text);
+    }
+
+    .hud-bottom {
+      position: absolute;
+      bottom: 14px;
+      left: 14px;
+      right: 14px;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      pointer-events: none;
+      z-index: 5;
+    }
+
+    .gesture-banner {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 16px;
+      border-radius: 12px;
+      background: rgba(8, 11, 18, 0.84);
+      backdrop-filter: blur(10px);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      font-weight: 700;
+      font-size: 1.05rem;
+      letter-spacing: 0.02em;
+    }
+
+    .gesture-banner.stop {
+      border-color: rgba(239, 68, 68, 0.5);
+      color: #fca5a5;
+    }
+
+    .gesture-banner.active {
+      border-color: rgba(16, 185, 129, 0.6);
+      color: #6ee7b7;
+    }
+
+    .placeholder-overlay {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      text-align: center;
+      padding: 20px;
+      background: radial-gradient(circle at center, rgba(14, 165, 233, 0.08), rgba(4, 7, 14, 0.94));
+      z-index: 4;
+    }
+
+    .sidebar {
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    .arm-box {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 14px;
+      border-radius: var(--radius-md);
+      background: var(--surface-inset);
+      border: 1px solid var(--border);
+      margin-top: 12px;
+    }
+
+    .arm-box.armed {
+      background: rgba(16, 185, 129, 0.1);
+      border-color: rgba(16, 185, 129, 0.45);
+    }
+
+    .switch {
+      position: relative;
+      display: inline-block;
+      width: 46px;
+      height: 26px;
+      flex-shrink: 0;
+    }
+
+    .switch input { opacity: 0; width: 0; height: 0; }
+
+    .slider-toggle {
+      position: absolute;
+      cursor: pointer;
+      inset: 0;
+      background: #334155;
+      border-radius: 999px;
+      transition: 0.2s;
+    }
+
+    .slider-toggle:before {
+      content: "";
+      position: absolute;
+      height: 20px;
+      width: 20px;
+      left: 3px;
+      bottom: 3px;
+      background: #fff;
+      border-radius: 50%;
+      transition: 0.2s;
+    }
+
+    .switch input:checked + .slider-toggle {
+      background: var(--green);
+    }
+
+    .switch input:checked + .slider-toggle:before {
+      transform: translateX(20px);
+    }
+
+    .legend {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .legend-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: var(--surface-inset);
+      border: 1px solid var(--border);
+      transition: all 0.14s ease;
+    }
+
+    .legend-item.lit {
+      background: rgba(56, 189, 248, 0.14);
+      border-color: var(--accent);
+      box-shadow: 0 0 14px rgba(56, 189, 248, 0.22);
+    }
+
+    .legend-item.lit.is-stop {
+      background: rgba(239, 68, 68, 0.14);
+      border-color: var(--red);
+      box-shadow: 0 0 14px rgba(239, 68, 68, 0.22);
+    }
+
+    .legend-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 0.88rem;
+      font-weight: 500;
+    }
+
+    .legend-emoji {
+      font-size: 1.2rem;
+      width: 26px;
+      text-align: center;
+    }
+
+    .legend-cmd {
+      font-family: var(--font-mono);
+      font-size: 0.76rem;
+      color: var(--text-secondary);
+    }
+
+    .slider-row {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin-top: 14px;
+    }
+
+    .slider-label {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.82rem;
+      color: var(--text-secondary);
+    }
+
+    .slider-label strong {
+      font-family: var(--font-mono);
+      color: var(--text);
+    }
+  </style>
+</head>
+<body>
+  <nav class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="8" width="18" height="10" rx="3"/>
+          <circle cx="8" cy="18" r="2"/>
+          <circle cx="16" cy="18" r="2"/>
+          <path d="M12 8V4"/>
+          <circle cx="12" cy="3" r="1"/>
+        </svg>
+      </div>
+      <div>
+        <div class="brand-title">EV3 Drive Studio</div>
+        <div class="brand-sub">Real-Time Computer Vision · MediaPipe Hands</div>
+      </div>
+    </div>
+
+    <div class="nav-tabs">
+      <a class="nav-tab" href="/">Control Center</a>
+      <a class="nav-tab" href="/chat">AI Car Chat</a>
+      <a class="nav-tab" href="/phone">Phone Mode</a>
+      <a class="nav-tab active" href="/gestures">Hand Gestures</a>
+    </div>
+
+    <div class="topbar-right">
+      <div class="status-pill">
+        <span id="connDot" class="led"></span>
+        <span id="connText">Waiting for EV3…</span>
+      </div>
+      <div class="status-pill">
+        <span id="telColorSwatch" class="color-swatch"></span>
+        <span id="telColor">none</span>
+      </div>
+      <div class="status-pill" style="font-family:var(--font-mono); font-size:0.76rem;">
+        <span id="telState">disconnected</span>
+      </div>
+      <button class="danger" id="btnStop" title="Emergency Stop & Disarm (Spacebar)">■ E-STOP</button>
+    </div>
+  </nav>
+
+  <main class="container">
+    <div class="layout">
+      <!-- Live Camera & Skeleton Viewport -->
+      <section class="card stage-card">
+        <div class="viewport">
+          <video id="webcam" autoplay playsinline muted></video>
+          <canvas id="overlay"></canvas>
+
+          <div class="hud-top">
+            <span class="hud-pill" id="hudModel">MediaPipe: Idle</span>
+            <span class="hud-pill" id="hudFps">0 FPS</span>
+          </div>
+
+          <div class="hud-bottom">
+            <div class="gesture-banner stop" id="gestureBanner">STOP · No Hand</div>
+            <span class="hud-pill" id="hudArmed">PREVIEW ONLY</span>
+          </div>
+
+          <div class="placeholder-overlay" id="placeholder">
+            <div style="font-size:1.1rem; font-weight:600;">Hand Gesture Vision Ready</div>
+            <div class="hint" style="max-width:420px;">
+              Click <strong>Start Camera</strong> to load MediaPipe Hands in your browser.
+              Motors stay disarmed in Preview Mode until you flip <strong>Arm Motors</strong> on.
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Controls & Gesture Legend -->
+      <aside class="sidebar">
+        <section class="card">
+          <div class="card-header">
+            <h2 class="card-title">Camera &amp; Safety</h2>
+            <span class="badge">Phase 3 · Vision</span>
+          </div>
+
+          <div style="display:flex; gap:8px;">
+            <button class="primary" id="btnCamera" style="flex:1;">Start Camera</button>
+          </div>
+
+          <div class="arm-box armed" id="armBox">
+            <div>
+              <div style="font-size:0.88rem; font-weight:600;" id="armTitle">Motors Armed (LIVE)</div>
+              <div class="hint" id="armSub">Hand gestures drive the EV3 live</div>
+            </div>
+            <label class="switch" title="Arm EV3 motors for live gesture driving">
+              <input type="checkbox" id="chkArm" checked autocomplete="off" />
+              <span class="slider-toggle"></span>
+            </label>
+          </div>
+
+          <div class="slider-row">
+            <div class="slider-label">
+              <span>Control Style</span>
+            </div>
+            <select id="gestureMode" title="Switch between Natural Pointing and Finger Count modes">
+              <option value="natural" selected>Natural Point &amp; Wave</option>
+              <option value="count">Finger Count (1–5)</option>
+            </select>
+          </div>
+
+          <div class="slider-row">
+            <div class="slider-label">
+              <span>Gesture Drive Speed</span>
+              <strong><span id="speedVal">25</span>%</strong>
+            </div>
+            <input id="speedSlider" type="range" min="10" max="60" value="25" />
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-header">
+            <h2 class="card-title">Gesture Map</h2>
+            <span class="hint" id="fingerReadout">Fingers: —</span>
+          </div>
+
+          <div class="legend" id="legendBox"></div>
+        </section>
+      </aside>
+    </div>
+  </main>
+
+  <script type="module">
+    import {
+      FilesetResolver,
+      HandLandmarker,
+    } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/+esm";
+
+    const video = document.getElementById("webcam");
+    const canvas = document.getElementById("overlay");
+    const ctx = canvas.getContext("2d");
+    const placeholder = document.getElementById("placeholder");
+    const btnCamera = document.getElementById("btnCamera");
+    const chkArm = document.getElementById("chkArm");
+    const armBox = document.getElementById("armBox");
+    const armTitle = document.getElementById("armTitle");
+    const armSub = document.getElementById("armSub");
+    const hudModel = document.getElementById("hudModel");
+    const hudFps = document.getElementById("hudFps");
+    const hudArmed = document.getElementById("hudArmed");
+    const gestureBanner = document.getElementById("gestureBanner");
+    const fingerReadout = document.getElementById("fingerReadout");
+    const speedSlider = document.getElementById("speedSlider");
+    const speedVal = document.getElementById("speedVal");
+    const gestureMode = document.getElementById("gestureMode");
+    const legendBox = document.getElementById("legendBox");
+
+    speedSlider.addEventListener("input", () => speedVal.textContent = speedSlider.value);
+
+    const LEGENDS = {
+      natural: [
+        { g: "FORWARD", emoji: "☝️", label: "Point Up (1–2 fingers)", cmd: "FORWARD" },
+        { g: "BACKWARD", emoji: "👇", label: "Point Down (1–2 fingers)", cmd: "BACKWARD" },
+        { g: "TURN_LEFT", emoji: "👈", label: "Point Left (1–2 fingers)", cmd: "TURN LEFT" },
+        { g: "TURN_RIGHT", emoji: "👉", label: "Point Right (1–2 fingers)", cmd: "TURN RIGHT" },
+        { g: "STOP", emoji: "✋", label: "Open Palm / Fist / Wave = Beep", cmd: "STOP", stop: true },
+      ],
+      count: [
+        { g: "FORWARD", emoji: "☝️", label: "1 Finger (Index)", cmd: "FORWARD" },
+        { g: "BACKWARD", emoji: "✌️", label: "2 Fingers (Peace)", cmd: "BACKWARD" },
+        { g: "TURN_LEFT", emoji: "🤟", label: "3 Fingers", cmd: "TURN LEFT" },
+        { g: "TURN_RIGHT", emoji: "🖖", label: "4 Fingers (IMRP)", cmd: "TURN RIGHT" },
+        { g: "STOP", emoji: "✋", label: "Open Palm / Fist / None", cmd: "STOP", stop: true },
+      ],
+    };
+
+    function renderLegend() {
+      const items = LEGENDS[gestureMode.value] || LEGENDS.natural;
+      legendBox.innerHTML = items.map(it => `
+        <div class="legend-item${it.stop ? " is-stop" : ""}" data-g="${it.g}">
+          <div class="legend-left"><span class="legend-emoji">${it.emoji}</span><span>${it.label}</span></div>
+          <span class="legend-cmd">${it.cmd}</span>
+        </div>
+      `).join("");
+    }
+    gestureMode.addEventListener("change", renderLegend);
+    renderLegend();
+
+    const HAND_CONNECTIONS = [
+      [0,1],[1,2],[2,3],[3,4],
+      [0,5],[5,6],[6,7],[7,8],
+      [5,9],[9,10],[10,11],[11,12],
+      [9,13],[13,14],[14,15],[15,16],
+      [13,17],[17,18],[18,19],[19,20],
+      [0,17],
+    ];
+
+    let handLandmarker = null;
+    let stream = null;
+    let running = false;
+    let rafId = null;
+    let lastVideoTime = -1;
+    let fpsFrames = 0;
+    let fpsLastAt = performance.now();
+
+    // Debounce & EV3 command state
+    let candidateGesture = "STOP";
+    let candidateFrames = 0;
+    let activeGesture = "STOP";
+    let lastSentGesture = "STOP";
+    let lastDriveSentAt = 0;
+
+    // Wave-to-beep tracker (open palm oscillating horizontally)
+    const waveHistory = [];
+    let lastWaveBeepAt = 0;
+
+    function detectOpenPalmWave(lm2d, isOpenPalm) {
+      const now = performance.now();
+      if (!isOpenPalm) {
+        waveHistory.length = 0;
+        return false;
+      }
+      waveHistory.push({ t: now, x: lm2d[9].x });
+      while (waveHistory.length && now - waveHistory[0].t > 900) waveHistory.shift();
+      if (waveHistory.length < 8) return false;
+
+      let reversals = 0;
+      let lastDir = 0;
+      let minX = 1, maxX = 0;
+      for (let i = 1; i < waveHistory.length; i++) {
+        const dx = waveHistory[i].x - waveHistory[i - 1].x;
+        minX = Math.min(minX, waveHistory[i].x);
+        maxX = Math.max(maxX, waveHistory[i].x);
+        if (Math.abs(dx) < 0.012) continue;
+        const dir = dx > 0 ? 1 : -1;
+        if (lastDir !== 0 && dir !== lastDir) reversals += 1;
+        lastDir = dir;
+      }
+      if (reversals >= 2 && (maxX - minX) > 0.12 && now - lastWaveBeepAt > 2500) {
+        lastWaveBeepAt = now;
+        waveHistory.length = 0;
+        return true;
+      }
+      return false;
+    }
+
+    function updateArmUi() {
+      const armed = chkArm.checked;
+      armBox.classList.toggle("armed", armed);
+      armTitle.textContent = armed ? "Motors Armed (LIVE)" : "Preview Mode (Safe)";
+      armSub.textContent = armed ? "Hand gestures drive the EV3 live" : "Gestures detected on screen only";
+      hudArmed.textContent = armed ? "MOTORS ARMED" : "PREVIEW ONLY";
+      hudArmed.style.borderColor = armed ? "rgba(16,185,129,0.65)" : "rgba(255,255,255,0.14)";
+      hudArmed.style.color = armed ? "#6ee7b7" : "var(--text)";
+      if (!armed) {
+        sendStopNow();
+      }
+    }
+    chkArm.checked = true;
+    chkArm.addEventListener("change", updateArmUi);
+    updateArmUi();
+
+    function sendStopNow() {
+      lastSentGesture = "STOP";
+      hudArmed.textContent = chkArm.checked ? "ARMED · TX: STOP" : "PREVIEW ONLY";
+      fetch("/api/stop", { method: "POST" }).catch(() => {});
+    }
+
+    function sendGestureDrive(gesture) {
+      if (!chkArm.checked) return;
+      const now = performance.now();
+      if (gesture === "STOP") {
+        if (lastSentGesture !== "STOP") sendStopNow();
+        return;
+      }
+      if (gesture !== lastSentGesture || now - lastDriveSentAt >= 130) {
+        const s = Number(speedSlider.value);
+        let left = 0, right = 0;
+        if (gesture === "FORWARD") { left = s; right = s; }
+        else if (gesture === "BACKWARD") { left = -s; right = -s; }
+        else if (gesture === "TURN_LEFT") { left = -s; right = s; }
+        else if (gesture === "TURN_RIGHT") { left = s; right = -s; }
+        lastSentGesture = gesture;
+        lastDriveSentAt = now;
+        hudArmed.textContent = `ARMED · TX: ${gesture} (${left}, ${right})`;
+        fetch("/api/drive", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ left, right, timeout: 0.45 }),
+        }).catch(() => {});
+      }
+    }
+
+    function dist3d(a, b) {
+      return Math.hypot(a.x - b.x, a.y - b.y, (a.z || 0) - (b.z || 0));
+    }
+
+    function angle3dDeg(a, b, c) {
+      // Angle at joint b formed by vectors b->a and b->c in 3D space (degrees)
+      const ux = a.x - b.x, uy = a.y - b.y, uz = (a.z || 0) - (b.z || 0);
+      const vx = c.x - b.x, vy = c.y - b.y, vz = (c.z || 0) - (b.z || 0);
+      const mag = Math.hypot(ux, uy, uz) * Math.hypot(vx, vy, vz);
+      if (mag < 1e-6) return 0;
+      const cos = Math.max(-1, Math.min(1, (ux * vx + uy * vy + uz * vz) / mag));
+      return Math.acos(cos) * (180 / Math.PI);
+    }
+
+    function classifyHand(lm3d, lm2d) {
+      // 3D Joint-Angle + Metric Distance classifier using MediaPipe 3D worldLandmarks.
+      // Completely invariant to hand tilt, rotation, distance, left/right, and palm front/back.
+      const wrist = lm3d[0];
+
+      // 1. Thumb (landmarks 1=CMC, 2=MCP, 3=IP, 4=TIP):
+      const thumbIpAngle = angle3dDeg(lm3d[2], lm3d[3], lm3d[4]);
+      const thumbMcpAngle = angle3dDeg(lm3d[1], lm3d[2], lm3d[3]);
+      const thumbFurtherFromPinky = dist3d(lm3d[4], lm3d[17]) > dist3d(lm3d[3], lm3d[17]) * 1.04;
+      const thumbNotCrossed = dist3d(lm3d[4], lm3d[13]) > dist3d(lm3d[2], lm3d[13]) * 0.90;
+      const thumbUp = (thumbIpAngle > 130 && thumbMcpAngle > 125 && thumbFurtherFromPinky && thumbNotCrossed);
+
+      // 2. Index (5-8), Middle (9-12), Ring (13-16), Pinky (17-20):
+      const fingerChains = [
+        [5, 6, 7, 8],
+        [9, 10, 11, 12],
+        [13, 14, 15, 16],
+        [17, 18, 19, 20],
+      ];
+      const states = [thumbUp];
+      for (const [mcp, pip, dip, tip] of fingerChains) {
+        const pipAngle = angle3dDeg(lm3d[mcp], lm3d[pip], lm3d[dip]);
+        const straightToTip = angle3dDeg(lm3d[mcp], lm3d[pip], lm3d[tip]);
+        const awayFromWrist = dist3d(lm3d[tip], wrist) > dist3d(lm3d[pip], wrist) * 1.04;
+        states.push(pipAngle > 125 && straightToTip > 130 && awayFromWrist);
+      }
+
+      const [tUp, iUp, mUp, rUp, pUp] = states;
+      const fingers = states.filter(Boolean).length;
+      const labels = ["T", "I", "M", "R", "P"];
+      const activeLabels = labels.filter((_, i) => states[i]).join("") || "none";
+
+      let gesture = "STOP";
+      let waveBeep = false;
+
+      if (gestureMode.value === "natural") {
+        // Natural Point & Wave mode:
+        // Point 1 or 2 fingers (index, or index+middle) in any direction -> steer that way!
+        const isPointing = iUp && !rUp && !pUp;
+        const isOpenPalm = fingers === 5 || (tUp && iUp && mUp && rUp);
+        if (isPointing) {
+          // Screen-mirrored pointing vector from index MCP (5) -> index TIP (8)
+          const dxScreen = -(lm2d[8].x - lm2d[5].x);
+          const dyScreen = lm2d[8].y - lm2d[5].y;
+          if (Math.hypot(dxScreen, dyScreen) > 0.04) {
+            if (Math.abs(dxScreen) > Math.abs(dyScreen)) {
+              gesture = dxScreen < 0 ? "TURN_LEFT" : "TURN_RIGHT";
+            } else {
+              gesture = dyScreen < 0 ? "FORWARD" : "BACKWARD";
+            }
+          }
+        } else {
+          gesture = "STOP";
+          waveBeep = detectOpenPalmWave(lm2d, isOpenPalm);
+        }
+      } else {
+        // Classic Finger Count (1-5) mode
+        if (fingers === 1) gesture = "FORWARD";
+        else if (fingers === 2) gesture = "BACKWARD";
+        else if (fingers === 3) gesture = "TURN_LEFT";
+        else if (fingers === 4 && iUp && mUp && rUp && pUp) gesture = "TURN_RIGHT";
+        else gesture = "STOP";
+      }
+
+      return { fingers, gesture, activeLabels, waveBeep };
+    }
+
+    function drawHand(lm, gesture) {
+      const w = canvas.width;
+      const h = canvas.height;
+      const strokeColor = gesture === "STOP" ? "#f87171" : "#38bdf8";
+      const dotColor = gesture === "STOP" ? "#fca5a5" : "#34d399";
+
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = strokeColor;
+      ctx.beginPath();
+      for (const [a, b] of HAND_CONNECTIONS) {
+        ctx.moveTo(lm[a].x * w, lm[a].y * h);
+        ctx.lineTo(lm[b].x * w, lm[b].y * h);
+      }
+      ctx.stroke();
+
+      ctx.fillStyle = dotColor;
+      for (const pt of lm) {
+        ctx.beginPath();
+        ctx.arc(pt.x * w, pt.y * h, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    function updateGestureUi(gesture, fingerCountText) {
+      fingerReadout.textContent = "Fingers: " + fingerCountText;
+      gestureBanner.textContent = gesture === "STOP"
+        ? `STOP · ${fingerCountText === "—" ? "No Hand" : fingerCountText + " fingers"}`
+        : `${gesture.replace("_", " ")} · ${fingerCountText} finger(s)`;
+      gestureBanner.className = "gesture-banner " + (gesture === "STOP" ? "stop" : "active");
+
+      document.querySelectorAll(".legend-item").forEach(el => {
+        el.classList.toggle("lit", el.dataset.g === gesture);
+      });
+    }
+
+    async function ensureModelLoaded() {
+      if (handLandmarker) return;
+      hudModel.textContent = "Loading MediaPipe Hands…";
+      const vision = await FilesetResolver.forVisionTasks(
+        "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm"
+      );
+      try {
+        handLandmarker = await HandLandmarker.createFromOptions(vision, {
+          baseOptions: {
+            modelAssetPath:
+              "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task",
+            delegate: "GPU",
+          },
+          runningMode: "VIDEO",
+          numHands: 1,
+        });
+      } catch (_) {
+        handLandmarker = await HandLandmarker.createFromOptions(vision, {
+          baseOptions: {
+            modelAssetPath:
+              "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task",
+            delegate: "CPU",
+          },
+          runningMode: "VIDEO",
+          numHands: 1,
+        });
+      }
+      hudModel.textContent = "MediaPipe Hands Ready";
+    }
+
+    function predictLoop() {
+      if (!running) return;
+      if (video.readyState >= 2 && video.currentTime !== lastVideoTime) {
+        lastVideoTime = video.currentTime;
+        if (canvas.width !== video.videoWidth || canvas.height !== video.videoHeight) {
+          canvas.width = video.videoWidth;
+          canvas.height = video.videoHeight;
+        }
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+        const result = handLandmarker.detectForVideo(video, performance.now());
+        let rawGesture = "STOP";
+        let fingerText = "—";
+
+        if (result.landmarks && result.landmarks.length > 0) {
+          const lm2d = result.landmarks[0];
+          // Prefer 3D metric worldLandmarks for rotation-invariant joint angles
+          const lm3d = (result.worldLandmarks && result.worldLandmarks.length > 0)
+            ? result.worldLandmarks[0]
+            : lm2d;
+          const classified = classifyHand(lm3d, lm2d);
+          rawGesture = classified.gesture;
+          fingerText = `${classified.fingers} (${classified.activeLabels})`;
+          drawHand(lm2d, rawGesture);
+          if (classified.waveBeep) {
+            gestureBanner.textContent = "👋 WAVE · BEEP!";
+            if (chkArm.checked) {
+              fetch("/api/beep", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ freq: 880, duration_ms: 140 }),
+              }).catch(() => {});
+            }
+          }
+        }
+
+        // Frame stability smoothing (faster transition for STOP)
+        if (rawGesture === candidateGesture) {
+          candidateFrames += 1;
+        } else {
+          candidateGesture = rawGesture;
+          candidateFrames = 1;
+        }
+        const needed = rawGesture === "STOP" ? 2 : 4;
+        if (candidateFrames >= needed) {
+          activeGesture = candidateGesture;
+        }
+
+        updateGestureUi(activeGesture, fingerText);
+        sendGestureDrive(activeGesture);
+
+        fpsFrames += 1;
+        const now = performance.now();
+        if (now - fpsLastAt >= 600) {
+          hudFps.textContent = Math.round((fpsFrames * 1000) / (now - fpsLastAt)) + " FPS";
+          fpsFrames = 0;
+          fpsLastAt = now;
+        }
+      }
+      rafId = requestAnimationFrame(predictLoop);
+    }
+
+    async function startCamera() {
+      btnCamera.disabled = true;
+      btnCamera.textContent = "Loading…";
+      try {
+        await ensureModelLoaded();
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: "user" },
+          audio: false,
+        });
+        video.srcObject = stream;
+        await video.play();
+        placeholder.style.display = "none";
+        running = true;
+        btnCamera.textContent = "Stop Camera";
+        btnCamera.classList.remove("primary");
+        btnCamera.disabled = false;
+        predictLoop();
+      } catch (err) {
+        hudModel.textContent = "Error: " + err.message;
+        btnCamera.textContent = "Start Camera";
+        btnCamera.disabled = false;
+      }
+    }
+
+    function stopCamera() {
+      running = false;
+      if (rafId) cancelAnimationFrame(rafId);
+      rafId = null;
+      if (stream) {
+        stream.getTracks().forEach(t => t.stop());
+        stream = null;
+      }
+      video.srcObject = null;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      placeholder.style.display = "flex";
+      btnCamera.textContent = "Start Camera";
+      btnCamera.classList.add("primary");
+      hudFps.textContent = "0 FPS";
+      activeGesture = "STOP";
+      updateGestureUi("STOP", "—");
+      sendStopNow();
+    }
+
+    btnCamera.addEventListener("click", () => (running ? stopCamera() : startCamera()));
+
+    function emergencyStop() {
+      chkArm.checked = false;
+      updateArmUi();
+      sendStopNow();
+    }
+    document.getElementById("btnStop").addEventListener("click", emergencyStop);
+    window.addEventListener("keydown", e => {
+      if (e.code === "Space" && !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) {
+        e.preventDefault();
+        emergencyStop();
+      }
+    });
+
+    async function pollStatus() {
+      try {
+        const data = await fetch("/api/status").then(r => r.json());
+        const st = data.status;
+        document.getElementById("connDot").className = "led" + (st.connected ? " ok" : "");
+        document.getElementById("connText").textContent = st.connected ? "EV3 Online" : "Waiting for EV3…";
+        document.getElementById("telState").textContent = st.telemetry.state || "unknown";
+        const col = st.telemetry.color || {};
+        const colName = col.connected === false ? "disconnected" : (col.name || "none");
+        document.getElementById("telColor").textContent = colName;
+        document.getElementById("telColorSwatch").style.background = colorToCss(colName);
+      } catch (_) {}
+    }
+    setInterval(pollStatus, 400);
+    pollStatus();
+  </script>
+</body>
+</html>

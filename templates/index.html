@@ -1,0 +1,735 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>EV3 Drive Studio — Control Center</title>
+  {% include "_theme.html" %}
+  <style>
+    .container {
+      max-width: 1320px;
+      margin: 0 auto;
+      padding: 20px 24px 36px;
+    }
+
+    .bento {
+      display: grid;
+      grid-template-columns: repeat(12, minmax(0, 1fr));
+      gap: 16px;
+    }
+
+    .span-12 { grid-column: span 12; }
+    .span-7 { grid-column: span 7; }
+    .span-5 { grid-column: span 5; }
+    .span-6 { grid-column: span 6; }
+
+    @media (max-width: 960px) {
+      .span-7, .span-5, .span-6 { grid-column: span 12; }
+    }
+
+    .nl-hero {
+      border-color: rgba(56, 189, 248, 0.28);
+      background:
+        radial-gradient(600px 200px at 0% 0%, rgba(56, 189, 248, 0.08), transparent 65%),
+        var(--surface);
+    }
+
+    .nl-bar {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-bottom: 12px;
+    }
+
+    .nl-bar input[type="text"]#nlInput {
+      flex: 1;
+      min-width: 240px;
+      padding: 10px 14px;
+      font-size: 0.94rem;
+    }
+
+    .chips-row {
+      display: flex;
+      gap: 7px;
+      flex-wrap: wrap;
+      margin-bottom: 12px;
+    }
+
+    .plan-box {
+      background: var(--surface-inset);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 12px 14px;
+      font-family: var(--font-mono);
+      font-size: 0.8rem;
+      line-height: 1.5;
+    }
+
+    .plan-meta {
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+      padding-bottom: 8px;
+      margin-bottom: 8px;
+      border-bottom: 1px solid var(--border);
+      font-family: var(--font-sans);
+      font-size: 0.82rem;
+    }
+
+    .plan-step {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 4px 8px;
+      border-radius: 6px;
+      margin-top: 4px;
+      color: var(--text-secondary);
+    }
+
+    .plan-step.active {
+      background: rgba(56, 189, 248, 0.14);
+      color: #7dd3fc;
+      border: 1px solid rgba(56, 189, 248, 0.25);
+    }
+
+    .plan-step.done {
+      color: #34d399;
+    }
+
+    /* Drive Pad */
+    .dpad-wrap {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 18px;
+    }
+
+    .dpad {
+      display: grid;
+      grid-template-columns: repeat(3, 68px);
+      grid-template-rows: repeat(3, 52px);
+      gap: 8px;
+    }
+
+    .dpad button {
+      padding: 0;
+      font-size: 0.82rem;
+      font-weight: 600;
+      border-radius: 10px;
+    }
+
+    .dpad button.is-active {
+      background: linear-gradient(180deg, #0ea5e9, #0284c7);
+      border-color: var(--accent);
+      color: #fff;
+      box-shadow: 0 0 16px rgba(56, 189, 248, 0.4);
+    }
+
+    .drive-side {
+      flex: 1;
+      min-width: 210px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .slider-row {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .slider-label {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.82rem;
+      color: var(--text-secondary);
+    }
+
+    .slider-label strong {
+      font-family: var(--font-mono);
+      color: var(--text);
+    }
+
+    /* Telemetry Grid */
+    .metrics {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+
+    .metric {
+      background: var(--surface-inset);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 12px 14px;
+    }
+
+    .metric-label {
+      font-size: 0.72rem;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-muted);
+      margin-bottom: 6px;
+    }
+
+    .metric-val {
+      font-family: var(--font-mono);
+      font-size: 1.15rem;
+      font-weight: 600;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .row {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      align-items: center;
+    }
+
+    .divider {
+      border: 0;
+      border-top: 1px solid var(--border);
+      margin: 14px 0;
+    }
+
+    .log {
+      background: var(--surface-inset);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 10px 12px;
+      height: 220px;
+      overflow-y: auto;
+      font-family: var(--font-mono);
+      font-size: 0.76rem;
+      line-height: 1.55;
+    }
+
+    .log-row {
+      display: flex;
+      gap: 8px;
+      padding: 2px 0;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.03);
+    }
+
+    .log-tag {
+      font-weight: 600;
+      flex-shrink: 0;
+      width: 34px;
+    }
+
+    .log-row.out .log-tag { color: var(--accent); }
+    .log-row.in .log-tag { color: var(--green); }
+    .log-row.err .log-tag { color: var(--red); }
+
+    textarea#rawJson {
+      width: 100%;
+      font-family: var(--font-mono);
+      font-size: 0.8rem;
+      min-height: 62px;
+      resize: vertical;
+    }
+
+    .status-toast {
+      margin-top: 10px;
+      font-family: var(--font-mono);
+      font-size: 0.76rem;
+      color: var(--text-secondary);
+      min-height: 18px;
+      word-break: break-all;
+    }
+  </style>
+</head>
+<body>
+  <nav class="topbar">
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="8" width="18" height="10" rx="3"/>
+          <circle cx="8" cy="18" r="2"/>
+          <circle cx="16" cy="18" r="2"/>
+          <path d="M12 8V4"/>
+          <circle cx="12" cy="3" r="1"/>
+        </svg>
+      </div>
+      <div>
+        <div class="brand-title">EV3 Drive Studio</div>
+        <div class="brand-sub">Bluetooth PAN · JSON-TCP Robotics Platform</div>
+      </div>
+    </div>
+
+    <div class="nav-tabs">
+      <a class="nav-tab active" href="/">Control Center</a>
+      <a class="nav-tab" href="/chat" target="_blank">AI Car Chat ↗</a>
+      <a class="nav-tab" href="/phone" target="_blank">Phone Mode ↗</a>
+      <a class="nav-tab" href="/gestures" target="_blank">Hand Gestures ↗</a>
+    </div>
+
+    <div class="topbar-right">
+      <div class="status-pill">
+        <span id="connDot" class="led"></span>
+        <span id="connText">Waiting for EV3…</span>
+      </div>
+      <button class="danger" id="btnTopStop" title="Emergency Stop (Spacebar)">■ E-STOP</button>
+    </div>
+  </nav>
+
+  <main class="container">
+    <div class="bento">
+      <!-- Natural Language Command Bar -->
+      <section class="card nl-hero span-12">
+        <div class="card-header">
+          <h2 class="card-title">
+            Natural Language Command
+            <span class="badge">Phase 1 · Hybrid AI</span>
+          </h2>
+          <span id="providerBadge" class="hint">Checking LLM APIs…</span>
+        </div>
+
+        <div class="nl-bar">
+          <input id="nlInput" type="text" placeholder='Describe a maneuver in plain English — e.g. "go forward slowly for 1.5 seconds, then turn right 90 degrees and beep"' />
+          <select id="nlMode" title="Parser / Provider Mode">
+            <option value="auto" selected>Auto (Local + Gemini)</option>
+            <option value="auto_chatgpt">Auto (Local + ChatGPT)</option>
+            <option value="gemini">Gemini API</option>
+            <option value="chatgpt">ChatGPT API</option>
+            <option value="local">Local Only (Offline)</option>
+          </select>
+          <select id="nlModel" style="min-width:190px;" title="Choose LLM model"></select>
+          <input id="nlModelCustom" type="text" placeholder="Custom model ID" style="width:160px; flex:0 0 auto; display:none;" />
+          <button class="primary" id="btnNlRun">Run Command</button>
+          <button class="ghost" id="btnNlPreview">Preview</button>
+        </div>
+
+        <div class="chips-row">
+          <button class="chip" data-nl="go forward for 1.5 seconds, then turn right 90 degrees">Forward 1.5s → Right 90°</button>
+          <button class="chip" data-nl="drive forward slowly until you see red, then beep">Drive until Red → Beep</button>
+          <button class="chip" data-nl="back up a little and turn around">Back up &amp; U-turn</button>
+          <button class="chip" data-nl="do a little victory dance">Victory Dance</button>
+          <button class="chip" data-nl="what color do you see?">Inspect Floor Color</button>
+        </div>
+
+        <div class="plan-box" id="nlPlanBox">
+          <span class="hint">Compiled action plan and live step execution will appear here.</span>
+        </div>
+      </section>
+
+      <!-- Manual Drive & Calibration -->
+      <section class="card span-6">
+        <div class="card-header">
+          <h2 class="card-title">Manual Teleoperation</h2>
+          <span class="hint">WASD / Arrows · Space = Stop</span>
+        </div>
+
+        <div class="dpad-wrap">
+          <div class="dpad">
+            <div></div>
+            <button data-dir="F">▲ W</button>
+            <div></div>
+            <button data-dir="L">◀ A</button>
+            <button id="btnStopCenter" class="danger" style="padding:0;">■</button>
+            <button data-dir="R">D ▶</button>
+            <div></div>
+            <button data-dir="B">▼ S</button>
+            <div></div>
+          </div>
+
+          <div class="drive-side">
+            <div class="slider-row">
+              <div class="slider-label">
+                <span>Drive Speed</span>
+                <strong><span id="speedVal">25</span>%</strong>
+              </div>
+              <input id="speedSlider" type="range" min="10" max="80" value="25" />
+            </div>
+
+            <div class="slider-row">
+              <div class="slider-label">
+                <span>Turn Calibration</span>
+                <strong><span id="calVal">2.30</span> ticks/°</strong>
+              </div>
+              <input id="calSlider" type="range" min="1.0" max="4.5" step="0.05" value="2.30" />
+            </div>
+
+            <div class="row">
+              <button id="btnTurn90L" style="flex:1">↺ 90°</button>
+              <button id="btnTurn90R" style="flex:1">↻ 90°</button>
+              <button id="btnTurn180" style="flex:1">↻ 180°</button>
+            </div>
+          </div>
+        </div>
+
+        <hr class="divider" />
+
+        <div class="card-header" style="margin-bottom:10px;">
+          <h2 class="card-title">Discrete Action &amp; Color Trigger</h2>
+        </div>
+        <div class="row">
+          <select id="actType">
+            <option value="forward">forward</option>
+            <option value="backward">backward</option>
+            <option value="turn_left">turn_left</option>
+            <option value="turn_right">turn_right</option>
+          </select>
+          <input id="actDuration" type="number" step="0.2" min="0.1" max="15" value="1.0" style="width:78px" title="Duration (seconds)" />
+          <span class="hint">sec</span>
+          <select id="actColor">
+            <option value="">No color stop</option>
+            <option value="red">Stop on Red</option>
+            <option value="blue">Stop on Blue</option>
+            <option value="green">Stop on Green</option>
+            <option value="yellow">Stop on Yellow</option>
+            <option value="black">Stop on Black</option>
+            <option value="white">Stop on White</option>
+          </select>
+          <button class="primary" id="btnRunAction">Execute</button>
+        </div>
+
+        <div id="quickResult" class="status-toast"></div>
+      </section>
+
+      <!-- Live Telemetry & Diagnostics -->
+      <section class="card span-6">
+        <div class="card-header">
+          <h2 class="card-title">Live Robot Telemetry</h2>
+          <span class="hint" id="listenInfo">Bridge listening…</span>
+        </div>
+
+        <div class="metrics">
+          <div class="metric">
+            <div class="metric-label">Robot State</div>
+            <div class="metric-val" id="telState">disconnected</div>
+          </div>
+          <div class="metric">
+            <div class="metric-label">Port 3 Color Sensor</div>
+            <div class="metric-val">
+              <span id="telColorSwatch" class="color-swatch"></span>
+              <span id="telColor">none</span>
+            </div>
+          </div>
+          <div class="metric">
+            <div class="metric-label">Left Encoder (outB)</div>
+            <div class="metric-val" id="telEncL">0</div>
+          </div>
+          <div class="metric">
+            <div class="metric-label">Right Encoder (outC)</div>
+            <div class="metric-val" id="telEncR">0</div>
+          </div>
+        </div>
+
+        <div class="row">
+          <button id="btnPing">Ping Latency</button>
+          <button id="btnInfo">Hardware Info</button>
+          <button id="btnBeep">Test Beep</button>
+          <button id="btnResetEnc">Zero Encoders</button>
+        </div>
+
+        <hr class="divider" />
+
+        <div class="card-header" style="margin-bottom:8px;">
+          <h2 class="card-title">JSON Protocol Inspector</h2>
+          <button class="ghost" id="btnSendRaw" style="padding:4px 10px; font-size:0.78rem;">Send Raw JSON</button>
+        </div>
+        <textarea id="rawJson">{"type":"get_info","detailed":true}</textarea>
+        <div class="log" id="msgLog" style="margin-top:10px;"></div>
+      </section>
+    </div>
+  </main>
+
+  <script>
+    const speedSlider = document.getElementById("speedSlider");
+    const speedVal = document.getElementById("speedVal");
+    const quickResult = document.getElementById("quickResult");
+    speedSlider.addEventListener("input", () => speedVal.textContent = speedSlider.value);
+
+    async function postJson(url, body = {}) {
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      return res.json();
+    }
+
+    function dirToSpeeds(dir) {
+      const s = Number(speedSlider.value);
+      if (dir === "F") return [s, s];
+      if (dir === "B") return [-s, -s];
+      if (dir === "R") return [s, -s];
+      if (dir === "L") return [-s, s];
+      return [0, 0];
+    }
+
+    let holdDir = null;
+    let holdTimer = null;
+
+    function highlightDir(dir) {
+      document.querySelectorAll("[data-dir]").forEach(btn => {
+        btn.classList.toggle("is-active", btn.dataset.dir === dir);
+      });
+    }
+
+    function startHold(dir) {
+      if (holdDir === dir) return;
+      holdDir = dir;
+      highlightDir(dir);
+      const send = () => {
+        if (!holdDir) return;
+        const [left, right] = dirToSpeeds(holdDir);
+        postJson("/api/drive", { left, right, timeout: 0.4 }).catch(() => {});
+      };
+      send();
+      clearInterval(holdTimer);
+      holdTimer = setInterval(send, 120);
+    }
+
+    function stopHold() {
+      if (!holdDir) return;
+      holdDir = null;
+      highlightDir(null);
+      clearInterval(holdTimer);
+      holdTimer = null;
+      postJson("/api/stop").catch(() => {});
+    }
+
+    document.querySelectorAll("[data-dir]").forEach(btn => {
+      const dir = btn.dataset.dir;
+      btn.addEventListener("pointerdown", e => { e.preventDefault(); startHold(dir); });
+      btn.addEventListener("pointerup", stopHold);
+      btn.addEventListener("pointerleave", stopHold);
+      btn.addEventListener("pointercancel", stopHold);
+    });
+
+    const emergencyStop = async () => {
+      holdDir = null;
+      highlightDir(null);
+      clearInterval(holdTimer);
+      try {
+        const res = await postJson("/api/stop");
+        quickResult.textContent = "E-STOP → " + JSON.stringify(res);
+      } catch (e) {
+        quickResult.textContent = "E-STOP failed: " + e;
+      }
+    };
+    document.getElementById("btnTopStop").addEventListener("click", emergencyStop);
+    document.getElementById("btnStopCenter").addEventListener("click", emergencyStop);
+
+    const keyMap = { ArrowUp: "F", KeyW: "F", ArrowDown: "B", KeyS: "B", ArrowLeft: "L", KeyA: "L", ArrowRight: "R", KeyD: "R" };
+    window.addEventListener("keydown", e => {
+      if (["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) return;
+      if (e.code === "Space") { e.preventDefault(); emergencyStop(); return; }
+      if (keyMap[e.code]) { e.preventDefault(); startHold(keyMap[e.code]); }
+    });
+    window.addEventListener("keyup", e => {
+      if (keyMap[e.code] && holdDir === keyMap[e.code]) stopHold();
+    });
+
+    document.getElementById("btnRunAction").addEventListener("click", async () => {
+      const body = {
+        action: document.getElementById("actType").value,
+        speed: Number(speedSlider.value),
+      };
+      const dur = document.getElementById("actDuration").value;
+      const col = document.getElementById("actColor").value;
+      if (col) body.stop_on_color = col;
+      if (dur) body.duration = Number(dur);
+      quickResult.textContent = JSON.stringify(await postJson("/api/action", body));
+    });
+
+    document.getElementById("btnTurn90L").addEventListener("click", async () => {
+      quickResult.textContent = JSON.stringify(await postJson("/api/action", { action: "turn_left", speed: Number(speedSlider.value), turn_degrees: 90 }));
+    });
+    document.getElementById("btnTurn90R").addEventListener("click", async () => {
+      quickResult.textContent = JSON.stringify(await postJson("/api/action", { action: "turn_right", speed: Number(speedSlider.value), turn_degrees: 90 }));
+    });
+    document.getElementById("btnTurn180").addEventListener("click", async () => {
+      quickResult.textContent = JSON.stringify(await postJson("/api/action", { action: "turn_right", speed: Number(speedSlider.value), turn_degrees: 180 }));
+    });
+
+    const calSlider = document.getElementById("calSlider");
+    const calVal = document.getElementById("calVal");
+    calSlider.addEventListener("input", () => calVal.textContent = Number(calSlider.value).toFixed(2));
+    calSlider.addEventListener("change", async () => {
+      const val = Number(calSlider.value);
+      calVal.textContent = val.toFixed(2);
+      quickResult.textContent = JSON.stringify(await postJson("/api/raw", { type: "set_config", ticks_per_turn_degree: val }));
+    });
+
+    document.getElementById("btnPing").addEventListener("click", async () => {
+      quickResult.textContent = JSON.stringify(await postJson("/api/ping"));
+    });
+    document.getElementById("btnInfo").addEventListener("click", async () => {
+      quickResult.textContent = JSON.stringify(await fetch("/api/info?detailed=true").then(r => r.json()));
+    });
+    document.getElementById("btnBeep").addEventListener("click", async () => {
+      quickResult.textContent = JSON.stringify(await postJson("/api/beep"));
+    });
+    document.getElementById("btnResetEnc").addEventListener("click", async () => {
+      quickResult.textContent = JSON.stringify(await postJson("/api/reset_encoders"));
+    });
+    document.getElementById("btnSendRaw").addEventListener("click", async () => {
+      try {
+        const parsed = JSON.parse(document.getElementById("rawJson").value);
+        quickResult.textContent = JSON.stringify(await postJson("/api/raw", parsed));
+      } catch (err) {
+        quickResult.textContent = "Invalid JSON: " + err.message;
+      }
+    });
+
+    // --- Phase 1: Natural Language UI ---
+    const nlInput = document.getElementById("nlInput");
+    const nlMode = document.getElementById("nlMode");
+    const nlModel = document.getElementById("nlModel");
+    const nlModelCustom = document.getElementById("nlModelCustom");
+    const nlPlanBox = document.getElementById("nlPlanBox");
+    let providerModels = {
+      gemini: ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.6-flash", "gemini-3.7-flash", "gemini-4-neon", "gemini-robotics-er-2-preview"],
+      chatgpt: ["gpt-6-luna", "gpt-6-sol", "gpt-6-astra", "gpt-6.1-sol", "gpt-6.2-sol", "gpt-5.4-mini", "gpt-4o-mini"],
+    };
+    let modelsInitialized = false;
+
+    function getSelectedNlModel() {
+      if (nlMode.value === "local") return null;
+      if (nlModel.value === "__custom__") return nlModelCustom.value.trim() || null;
+      return nlModel.value || null;
+    }
+
+    function syncModelInput() {
+      const m = nlMode.value;
+      nlModel.innerHTML = "";
+      nlModelCustom.style.display = "none";
+      if (m === "local") {
+        nlModel.disabled = true;
+        const opt = document.createElement("option");
+        opt.value = "";
+        opt.textContent = "(offline local parser)";
+        nlModel.appendChild(opt);
+        return;
+      }
+      nlModel.disabled = false;
+      const list = (m === "chatgpt" || m === "auto_chatgpt") ? providerModels.chatgpt : providerModels.gemini;
+      list.forEach(name => {
+        const opt = document.createElement("option");
+        opt.value = name;
+        opt.textContent = name;
+        nlModel.appendChild(opt);
+      });
+      const customOpt = document.createElement("option");
+      customOpt.value = "__custom__";
+      customOpt.textContent = "Custom model…";
+      nlModel.appendChild(customOpt);
+    }
+    nlMode.addEventListener("change", syncModelInput);
+    nlModel.addEventListener("change", () => {
+      nlModelCustom.style.display = nlModel.value === "__custom__" ? "inline-block" : "none";
+      if (nlModel.value === "__custom__") nlModelCustom.focus();
+    });
+    syncModelInput();
+
+    function renderPlan(plan, runnerState = null) {
+      if (!plan) return;
+      if (plan.ok === false) {
+        nlPlanBox.innerHTML = `<div style="color:#f87171;">Error: ${plan.error}</div>`;
+        return;
+      }
+      const steps = plan.steps || [];
+      const running = runnerState && runnerState.running;
+      const curIdx = runnerState ? runnerState.current_step : -1;
+      const doneCount = runnerState ? (runnerState.results || []).length : 0;
+
+      let html = `<div class="plan-meta"><span><strong>Summary:</strong> ${plan.summary || ""}</span><span class="badge">${plan.parser || "n/a"}</span></div>`;
+      if (plan.warning) html += `<div style="color:#f59e0b; margin-bottom:6px;">${plan.warning}</div>`;
+      if (plan.note) html += `<div style="color:#f59e0b; margin-bottom:6px;">${plan.note}</div>`;
+      if (runnerState && runnerState.error) html += `<div style="color:#f87171; margin-bottom:6px;">Run error: ${runnerState.error}</div>`;
+
+      html += steps.map((s, idx) => {
+        let cls = "plan-step";
+        let icon = "•";
+        if (idx < doneCount) { cls += " done"; icon = "✓"; }
+        else if (running && idx === curIdx) { cls += " active"; icon = "▶"; }
+        return `<div class="${cls}"><span>${icon}</span><span>Step ${idx + 1}: ${JSON.stringify(s)}</span></div>`;
+      }).join("");
+      nlPlanBox.innerHTML = html;
+    }
+
+    let lastPlan = null;
+    async function submitNl(execute) {
+      const text = nlInput.value.trim();
+      if (!text) return;
+      const chosenModel = getSelectedNlModel();
+      nlPlanBox.innerHTML = `<span class="hint">Compiling "${text}" via ${nlMode.value}${chosenModel ? " (" + chosenModel + ")" : ""}…</span>`;
+      try {
+        const res = await postJson("/api/nl", { text, mode: nlMode.value, model: chosenModel, execute });
+        lastPlan = res;
+        renderPlan(res);
+      } catch (err) {
+        nlPlanBox.innerHTML = `<div style="color:#f87171;">Request failed: ${err}</div>`;
+      }
+    }
+
+    document.getElementById("btnNlRun").addEventListener("click", () => submitNl(true));
+    document.getElementById("btnNlPreview").addEventListener("click", () => submitNl(false));
+    nlInput.addEventListener("keydown", e => {
+      if (e.key === "Enter") { e.preventDefault(); submitNl(true); }
+    });
+    document.querySelectorAll("[data-nl]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        nlInput.value = btn.dataset.nl;
+        submitNl(true);
+      });
+    });
+
+    async function pollStatus() {
+      try {
+        const data = await fetch("/api/status").then(r => r.json());
+        const st = data.status;
+        document.getElementById("connDot").className = "led" + (st.connected ? " ok" : "");
+        document.getElementById("connText").textContent = st.connected ? ("Connected · " + st.peer) : "Waiting for EV3…";
+        document.getElementById("listenInfo").textContent = "TCP " + st.listen;
+        document.getElementById("telState").textContent = st.telemetry.state || "unknown";
+        const enc = st.telemetry.encoders || {};
+        document.getElementById("telEncL").textContent = enc.left ?? 0;
+        document.getElementById("telEncR").textContent = enc.right ?? 0;
+        const col = st.telemetry.color || {};
+        const colName = col.connected === false ? "disconnected" : (col.name || "none");
+        document.getElementById("telColor").textContent = colName;
+        document.getElementById("telColorSwatch").style.background = colorToCss(colName);
+
+        if (data.nl) {
+          const gStatus = data.nl.gemini_configured ? `Gemini Ready` : "Gemini Off";
+          const cStatus = data.nl.chatgpt_configured ? `ChatGPT Ready` : "ChatGPT Off";
+          document.getElementById("providerBadge").textContent = `${gStatus} · ${cStatus}`;
+          if (!modelsInitialized) {
+            if (Array.isArray(data.nl.gemini_models) && data.nl.gemini_models.length) {
+              providerModels.gemini = data.nl.gemini_models;
+            }
+            if (Array.isArray(data.nl.chatgpt_models) && data.nl.chatgpt_models.length) {
+              providerModels.chatgpt = data.nl.chatgpt_models;
+            }
+            modelsInitialized = true;
+            syncModelInput();
+          }
+          const runner = data.nl.runner;
+          if (runner && runner.steps && runner.steps.length > 0 && lastPlan && lastPlan.executed) {
+            renderPlan(lastPlan, runner);
+          }
+        }
+
+        const logEl = document.getElementById("msgLog");
+        logEl.innerHTML = (data.messages || []).map(item => {
+          const tag = item.dir === "out" ? "TX→" : (item.dir === "in" ? "RX←" : "ERR");
+          return `<div class="log-row ${item.dir}"><span class="log-tag">${tag}</span><span>${JSON.stringify(item.msg)}</span></div>`;
+        }).join("");
+        logEl.scrollTop = logEl.scrollHeight;
+      } catch (_) {}
+    }
+    setInterval(pollStatus, 350);
+    pollStatus();
+  </script>
+</body>
+</html>

@@ -1,0 +1,3 @@
+# Keep LF line endings for EV3 scripts so they run directly on Linux/ev3dev
+ev3/*.py text eol=lf
+forklift/ev3_*.py text eol=lf

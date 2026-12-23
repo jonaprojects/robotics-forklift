@@ -1,0 +1,820 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>EV3 Drive Studio — AI Car Chat</title>
+  {% include "_theme.html" %}
+  <style>
+    .page {
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+    }
+
+    .subbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+      padding: 10px 24px;
+      background: rgba(10, 14, 23, 0.78);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .subbar-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .chat-wrap {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      max-width: 920px;
+      width: 100%;
+      margin: 0 auto;
+    }
+
+    .messages {
+      flex: 1;
+      overflow-y: auto;
+      padding: 24px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    .turn {
+      display: flex;
+      gap: 12px;
+      align-items: flex-start;
+      max-width: 86%;
+    }
+
+    .turn.user {
+      align-self: flex-end;
+      flex-direction: row-reverse;
+    }
+
+    .avatar {
+      width: 32px;
+      height: 32px;
+      border-radius: 10px;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+      font-size: 0.78rem;
+      font-weight: 700;
+    }
+
+    .turn.bot .avatar {
+      background: linear-gradient(135deg, #0ea5e9, #6366f1);
+      color: #fff;
+      box-shadow: 0 2px 10px rgba(14, 165, 233, 0.25);
+    }
+
+    .turn.user .avatar {
+      background: #1e293b;
+      border: 1px solid var(--border-strong);
+      color: var(--text-secondary);
+    }
+
+    .bubble {
+      padding: 12px 16px;
+      border-radius: 16px;
+      line-height: 1.5;
+      font-size: 0.94rem;
+      word-wrap: break-word;
+    }
+
+    .turn.user .bubble {
+      background: linear-gradient(180deg, #0ea5e9, #0284c7);
+      color: #fff;
+      border-bottom-right-radius: 4px;
+      box-shadow: 0 4px 16px rgba(2, 132, 199, 0.25);
+    }
+
+    .turn.bot .bubble {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-bottom-left-radius: 4px;
+      box-shadow: var(--shadow-card);
+    }
+
+    .turn.err .bubble {
+      background: rgba(239, 68, 68, 0.12);
+      border: 1px solid rgba(239, 68, 68, 0.45);
+      color: #fecaca;
+    }
+
+    .steps-card {
+      margin-top: 10px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: var(--surface-inset);
+      border: 1px solid var(--border);
+      font-family: var(--font-mono);
+      font-size: 0.76rem;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .steps-card-title {
+      font-family: var(--font-sans);
+      font-size: 0.7rem;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--text-muted);
+      margin-bottom: 2px;
+    }
+
+    .step-item {
+      padding: 4px 8px;
+      border-radius: 6px;
+      color: var(--text-secondary);
+    }
+
+    .step-item.active {
+      background: rgba(56, 189, 248, 0.16);
+      color: #7dd3fc;
+      border: 1px solid rgba(56, 189, 248, 0.28);
+    }
+
+    .step-item.done {
+      color: #34d399;
+    }
+
+    .meta {
+      font-size: 0.72rem;
+      color: var(--text-muted);
+      margin-top: 7px;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .warn {
+      margin-top: 6px;
+      font-size: 0.8rem;
+      color: var(--amber);
+    }
+
+    .dock {
+      padding: 10px 20px 18px;
+      background: linear-gradient(180deg, transparent, rgba(8, 11, 18, 0.95) 24%);
+    }
+
+    .chips {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      margin-bottom: 10px;
+    }
+
+    .composer {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 8px 6px 16px;
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      border-radius: 999px;
+      box-shadow: 0 6px 24px rgba(0, 0, 0, 0.32);
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    .composer:focus-within {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px var(--accent-glow), 0 8px 28px rgba(0, 0, 0, 0.35);
+    }
+
+    .composer input {
+      flex: 1;
+      border: 0;
+      background: transparent;
+      padding: 8px 0;
+      font-size: 0.95rem;
+      box-shadow: none !important;
+    }
+
+    .mic-btn {
+      width: 38px;
+      height: 38px;
+      padding: 0;
+      border-radius: 999px;
+      background: transparent;
+      border-color: transparent;
+      color: var(--text-secondary);
+      flex-shrink: 0;
+    }
+
+    .mic-btn:hover:not(:disabled) {
+      background: rgba(255, 255, 255, 0.07);
+      border-color: transparent;
+      color: var(--text);
+    }
+
+    .mic-btn.recording {
+      width: auto;
+      padding: 0 12px;
+      background: linear-gradient(180deg, #ef4444, #dc2626);
+      border-color: #f87171;
+      color: #fff;
+      font-family: var(--font-mono);
+      font-size: 0.8rem;
+      box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.55);
+      animation: pulse-rec 1.3s infinite;
+    }
+
+    .mic-btn.transcribing {
+      color: var(--accent);
+    }
+
+    .send-btn {
+      width: 40px;
+      height: 40px;
+      padding: 0;
+      border-radius: 50%;
+      background: linear-gradient(180deg, #3b82f6, #2563eb);
+      border-color: rgba(96, 165, 250, 0.5);
+      color: #fff;
+      flex-shrink: 0;
+      box-shadow: 0 3px 12px rgba(37, 99, 235, 0.4);
+      transition: background 0.16s ease, transform 0.1s ease, box-shadow 0.16s ease;
+    }
+
+    .send-btn:hover:not(:disabled) {
+      background: linear-gradient(180deg, #60a5fa, #2563eb);
+      border-color: rgba(147, 197, 253, 0.65);
+      box-shadow: 0 4px 16px rgba(59, 130, 246, 0.5);
+    }
+
+    .send-btn.is-stopping {
+      background: linear-gradient(180deg, #ef4444, #dc2626);
+      border-color: rgba(248, 113, 113, 0.65);
+      box-shadow: 0 3px 14px rgba(239, 68, 68, 0.48);
+    }
+
+    .send-btn.is-stopping:hover:not(:disabled) {
+      background: linear-gradient(180deg, #f87171, #dc2626);
+      box-shadow: 0 4px 18px rgba(239, 68, 68, 0.6);
+    }
+
+    @keyframes pulse-rec {
+      0% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.55); }
+      70% { box-shadow: 0 0 0 9px rgba(239, 68, 68, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); }
+    }
+
+    .toggle-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.78rem;
+      color: var(--text-secondary);
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .toggle-label input {
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <div class="page">
+    <nav class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="8" width="18" height="10" rx="3"/>
+            <circle cx="8" cy="18" r="2"/>
+            <circle cx="16" cy="18" r="2"/>
+            <path d="M12 8V4"/>
+            <circle cx="12" cy="3" r="1"/>
+          </svg>
+        </div>
+        <div>
+          <div class="brand-title">EV3 Drive Studio</div>
+          <div class="brand-sub">Conversational Robotics Copilot</div>
+        </div>
+      </div>
+
+      <div class="nav-tabs">
+        <a class="nav-tab" href="/">Control Center</a>
+        <a class="nav-tab active" href="/chat">AI Car Chat</a>
+        <a class="nav-tab" href="/phone">Phone Mode</a>
+        <a class="nav-tab" href="/gestures">Hand Gestures</a>
+      </div>
+
+      <div class="topbar-right">
+        <div class="status-pill">
+          <span id="connDot" class="led"></span>
+          <span id="connText">Waiting for EV3…</span>
+        </div>
+        <div class="status-pill">
+          <span id="telColorSwatch" class="color-swatch"></span>
+          <span id="telColor">none</span>
+        </div>
+        <div class="status-pill" style="font-family:var(--font-mono); font-size:0.76rem;">
+          <span id="telState">disconnected</span>
+        </div>
+        <button class="danger" id="btnStop" title="Emergency Stop (Space when not typing)">■ E-STOP</button>
+      </div>
+    </nav>
+
+    <div class="subbar">
+      <div class="subbar-group">
+        <span class="hint" style="font-weight:600; text-transform:uppercase; letter-spacing:0.05em;">AI Engine</span>
+        <select id="chatProvider">
+          <option value="chatgpt" selected>ChatGPT</option>
+          <option value="gemini">Gemini</option>
+          <option value="local">Local (Offline)</option>
+        </select>
+        <select id="chatModel" style="min-width:210px;" title="Choose model"></select>
+        <input id="chatModelCustom" type="text" placeholder="Custom model ID" style="width:170px; display:none;" />
+      </div>
+      <div class="subbar-group">
+        <select id="voiceLang" title="Voice transcription language">
+          <option value="en" selected>Voice: English</option>
+          <option value="he">Voice: עברית (Hebrew)</option>
+          <option value="auto">Voice: Auto-detect</option>
+        </select>
+        <select id="voiceSttModel" title="Speech transcription model">
+          <option value="gpt-4o-transcribe" selected>STT: gpt-4o-transcribe</option>
+          <option value="gpt-4o-mini-transcribe">STT: gpt-4o-mini-transcribe</option>
+          <option value="whisper-1">STT: whisper-1</option>
+        </select>
+        <label class="toggle-label" title="Automatically send voice transcript to the EV3 car">
+          <input id="chkAutoSend" type="checkbox" checked />
+          Auto-send
+        </label>
+        <span id="providerStatus" class="hint"></span>
+        <button class="ghost" id="btnClear">New Session</button>
+      </div>
+    </div>
+
+    <div class="chat-wrap">
+      <div class="messages" id="messages">
+        <div class="turn bot">
+          <div class="avatar">EV3</div>
+          <div class="bubble">
+            Hello! I'm your connected EV3 car. Ask me what floor color I'm seeing, tell me where to drive, or send follow-ups like <em>"do that again, faster"</em>.
+            <div class="meta"><span>System Ready</span> · <span>Bluetooth PAN JSON Bridge</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="dock">
+        <div class="chips">
+          <button class="chip" data-prompt="What color are you on right now?">What color do you see?</button>
+          <button class="chip" data-prompt="Go forward slowly for 1.5 seconds, then turn right 90 degrees">Forward 1.5s &amp; right 90°</button>
+          <button class="chip" data-prompt="Do that again, a little faster">Do that again, faster</button>
+          <button class="chip" data-prompt="Drive forward slowly until you see red, then beep">Find red &amp; beep</button>
+          <button class="chip" data-prompt="Do a little victory dance">Victory dance</button>
+        </div>
+
+        <form class="composer" id="chatForm">
+          <input id="chatInput" type="text" dir="auto" autocomplete="off" placeholder="Message or click the mic to speak to the EV3 car…" />
+          <button class="mic-btn" type="button" id="btnMic" title="Click to record English voice command">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/>
+              <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+              <line x1="12" x2="12" y1="19" y2="22"/>
+            </svg>
+          </button>
+          <button class="send-btn" type="submit" id="btnSend" aria-label="Send message" title="Send message">
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="5" y1="12" x2="19" y2="12"/>
+              <polyline points="12 5 19 12 12 19"/>
+            </svg>
+          </button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const messagesEl = document.getElementById("messages");
+    const chatForm = document.getElementById("chatForm");
+    const chatInput = document.getElementById("chatInput");
+    const chatProvider = document.getElementById("chatProvider");
+    const chatModel = document.getElementById("chatModel");
+    const chatModelCustom = document.getElementById("chatModelCustom");
+    const btnSend = document.getElementById("btnSend");
+    const ARROW_ICON_SVG = `<svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="12 5 19 12 12 19"/></svg>`;
+    const STOP_ICON_SVG = `<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><rect x="4" y="4" width="16" height="16" rx="3"/></svg>`;
+
+    let isRequesting = false;
+    let isRobotExecuting = false;
+    let currentAbort = null;
+
+    function updateSendStopButton() {
+      const busy = isRequesting || isRobotExecuting;
+      if (busy) {
+        if (!btnSend.classList.contains("is-stopping")) {
+          btnSend.classList.add("is-stopping");
+          btnSend.type = "button";
+          btnSend.innerHTML = STOP_ICON_SVG;
+          btnSend.title = "Stop & halt EV3 immediately";
+          btnSend.setAttribute("aria-label", "Stop execution");
+        }
+      } else {
+        if (btnSend.classList.contains("is-stopping")) {
+          btnSend.classList.remove("is-stopping");
+          btnSend.type = "submit";
+          btnSend.innerHTML = ARROW_ICON_SVG;
+          btnSend.title = "Send message";
+          btnSend.setAttribute("aria-label", "Send message");
+        }
+      }
+    }
+
+    async function haltEverything() {
+      if (currentAbort) {
+        currentAbort.abort();
+        currentAbort = null;
+      }
+      isRequesting = false;
+      isRobotExecuting = false;
+      updateSendStopButton();
+      try { await fetch("/api/stop", { method: "POST" }); } catch (_) {}
+    }
+
+    btnSend.addEventListener("click", e => {
+      if (btnSend.classList.contains("is-stopping")) {
+        e.preventDefault();
+        haltEverything();
+      }
+    });
+
+    let providerModels = {
+      gemini: ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.6-flash", "gemini-3.7-flash", "gemini-4-neon", "gemini-robotics-er-2-preview"],
+      chatgpt: ["gpt-6-luna", "gpt-6-sol", "gpt-6-astra", "gpt-6.1-sol", "gpt-6.2-sol", "gpt-5.4-mini", "gpt-4o-mini"],
+    };
+    let modelsInitialized = false;
+    let activeStepsEl = null;
+    let activeStepsData = [];
+
+    function getSelectedModel() {
+      if (chatProvider.value === "local") return null;
+      if (chatModel.value === "__custom__") return chatModelCustom.value.trim() || null;
+      return chatModel.value || null;
+    }
+
+    function populateModelDropdown() {
+      const p = chatProvider.value;
+      chatModel.innerHTML = "";
+      chatModelCustom.style.display = "none";
+      if (p === "local") {
+        chatModel.disabled = true;
+        const opt = document.createElement("option");
+        opt.value = "";
+        opt.textContent = "(offline local parser)";
+        chatModel.appendChild(opt);
+        return;
+      }
+      chatModel.disabled = false;
+      const list = p === "chatgpt" ? providerModels.chatgpt : providerModels.gemini;
+      list.forEach(m => {
+        const opt = document.createElement("option");
+        opt.value = m;
+        opt.textContent = m;
+        chatModel.appendChild(opt);
+      });
+      const customOpt = document.createElement("option");
+      customOpt.value = "__custom__";
+      customOpt.textContent = "Custom model…";
+      chatModel.appendChild(customOpt);
+    }
+
+    chatProvider.addEventListener("change", populateModelDropdown);
+    chatModel.addEventListener("change", () => {
+      chatModelCustom.style.display = chatModel.value === "__custom__" ? "inline-block" : "none";
+      if (chatModel.value === "__custom__") chatModelCustom.focus();
+    });
+    populateModelDropdown();
+
+    function scrollBottom() {
+      messagesEl.scrollTop = messagesEl.scrollHeight;
+    }
+
+    function appendUser(text) {
+      const turn = document.createElement("div");
+      turn.className = "turn user";
+      turn.innerHTML = `<div class="avatar">YOU</div><div class="bubble" dir="auto"></div>`;
+      turn.querySelector(".bubble").textContent = text;
+      messagesEl.appendChild(turn);
+      scrollBottom();
+    }
+
+    function appendThinking() {
+      const turn = document.createElement("div");
+      turn.className = "turn bot";
+      turn.innerHTML = `<div class="avatar">EV3</div><div class="bubble"><span class="hint">Thinking…</span></div>`;
+      messagesEl.appendChild(turn);
+      scrollBottom();
+      return turn;
+    }
+
+    function renderStepsList(container, steps, runnerState = null) {
+      const running = runnerState && runnerState.running;
+      const curIdx = runnerState ? runnerState.current_step : -1;
+      const doneCount = runnerState ? (runnerState.results || []).length : 0;
+      const items = steps.map((s, idx) => {
+        let cls = "step-item";
+        let icon = "•";
+        if (idx < doneCount) { cls += " done"; icon = "✓"; }
+        else if (running && idx === curIdx) { cls += " active"; icon = "▶"; }
+        return `<div class="${cls}">${icon} ${JSON.stringify(s)}</div>`;
+      }).join("");
+      container.innerHTML = `<div class="steps-card-title">Executed Action Plan (${steps.length})</div>${items}`;
+    }
+
+    async function sendChat(text) {
+      const trimmed = text.trim();
+      if (!trimmed) return;
+      appendUser(trimmed);
+      chatInput.value = "";
+      isRequesting = true;
+      currentAbort = new AbortController();
+      updateSendStopButton();
+      const turn = appendThinking();
+      const bubble = turn.querySelector(".bubble");
+
+      try {
+        const res = await fetch("/api/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal: currentAbort.signal,
+          body: JSON.stringify({
+            message: trimmed,
+            provider: chatProvider.value,
+            model: getSelectedModel(),
+            execute: true,
+          }),
+        }).then(r => r.json());
+
+        if (!res.ok) {
+          turn.className = "turn err";
+          bubble.textContent = "Error: " + (res.error || "Unknown error");
+          return;
+        }
+
+        bubble.innerHTML = "";
+        const replyEl = document.createElement("div");
+        replyEl.dir = "auto";
+        replyEl.textContent = res.reply || "Done.";
+        bubble.appendChild(replyEl);
+
+        if (res.warning) {
+          const warnEl = document.createElement("div");
+          warnEl.className = "warn";
+          warnEl.textContent = res.warning;
+          bubble.appendChild(warnEl);
+        }
+
+        const steps = res.steps || [];
+        if (steps.length > 0) {
+          const stepsEl = document.createElement("div");
+          stepsEl.className = "steps-card";
+          renderStepsList(stepsEl, steps);
+          bubble.appendChild(stepsEl);
+          if (res.executed) {
+            activeStepsEl = stepsEl;
+            activeStepsData = steps;
+            isRobotExecuting = true;
+          }
+        }
+
+        const metaEl = document.createElement("div");
+        metaEl.className = "meta";
+        metaEl.innerHTML = `<span class="badge">${res.parser || "car"}</span>${steps.length ? `<span>${steps.length} step(s)</span>` : ""}`;
+        bubble.appendChild(metaEl);
+      } catch (err) {
+        if (err && err.name === "AbortError") {
+          turn.className = "turn bot";
+          bubble.innerHTML = `<span class="hint">Stopped by user.</span>`;
+        } else {
+          turn.className = "turn err";
+          bubble.textContent = "Network error: " + err;
+        }
+      } finally {
+        isRequesting = false;
+        currentAbort = null;
+        updateSendStopButton();
+        chatInput.focus();
+        scrollBottom();
+      }
+    }
+
+    chatForm.addEventListener("submit", e => {
+      e.preventDefault();
+      sendChat(chatInput.value);
+    });
+
+    // --- Phase 2: Voice Mic Capture -> /api/transcribe ---
+    const btnMic = document.getElementById("btnMic");
+    const chkAutoSend = document.getElementById("chkAutoSend");
+    const voiceLang = document.getElementById("voiceLang");
+    const voiceSttModel = document.getElementById("voiceSttModel");
+    const MIC_ICON_SVG = btnMic.innerHTML;
+    let mediaRecorder = null;
+    let mediaStream = null;
+    let audioChunks = [];
+    let recTimer = null;
+    let recSeconds = 0;
+
+    function pickAudioMime() {
+      const candidates = [
+        "audio/webm;codecs=opus",
+        "audio/webm",
+        "audio/mp4",
+        "audio/ogg;codecs=opus",
+      ];
+      for (const mime of candidates) {
+        if (window.MediaRecorder && MediaRecorder.isTypeSupported(mime)) return mime;
+      }
+      return "";
+    }
+
+    function resetMicUi() {
+      clearInterval(recTimer);
+      recTimer = null;
+      btnMic.classList.remove("recording", "transcribing");
+      btnMic.disabled = false;
+      btnMic.innerHTML = MIC_ICON_SVG;
+      chatInput.placeholder = "Message or click the mic to speak to the EV3 car…";
+    }
+
+    function appendVoiceError(msg) {
+      const turn = document.createElement("div");
+      turn.className = "turn err";
+      turn.innerHTML = `<div class="avatar">MIC</div><div class="bubble"></div>`;
+      turn.querySelector(".bubble").textContent = msg;
+      messagesEl.appendChild(turn);
+      scrollBottom();
+    }
+
+    async function transcribeBlob(blob) {
+      btnMic.classList.remove("recording");
+      btnMic.classList.add("transcribing");
+      btnMic.disabled = true;
+      btnMic.textContent = "…";
+      chatInput.placeholder = "Transcribing speech…";
+
+      try {
+        const fd = new FormData();
+        const ext = (blob.type || "").includes("mp4") ? "mp4" : ((blob.type || "").includes("ogg") ? "ogg" : "webm");
+        fd.append("audio", blob, `voice.${ext}`);
+        fd.append("language", voiceLang.value);
+        fd.append("model", voiceSttModel.value);
+        const res = await fetch("/api/transcribe", { method: "POST", body: fd }).then(r => r.json());
+        if (!res.ok) {
+          appendVoiceError("Transcription error: " + (res.error || "Unknown error"));
+          return;
+        }
+        const transcript = (res.text || "").trim();
+        if (!transcript) {
+          appendVoiceError("Didn't catch any speech—try speaking a bit closer to the mic.");
+          return;
+        }
+        if (chkAutoSend.checked) {
+          await sendChat(transcript);
+        } else {
+          chatInput.value = transcript;
+          chatInput.focus();
+        }
+      } catch (err) {
+        appendVoiceError("Voice upload failed: " + err);
+      } finally {
+        resetMicUi();
+      }
+    }
+
+    async function toggleMic() {
+      if (mediaRecorder && mediaRecorder.state === "recording") {
+        mediaRecorder.stop();
+        return;
+      }
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        appendVoiceError("Microphone capture is not supported in this browser.");
+        return;
+      }
+      try {
+        mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      } catch (err) {
+        appendVoiceError("Microphone permission denied or unavailable: " + err.message);
+        return;
+      }
+
+      audioChunks = [];
+      const mimeType = pickAudioMime();
+      mediaRecorder = mimeType ? new MediaRecorder(mediaStream, { mimeType }) : new MediaRecorder(mediaStream);
+
+      mediaRecorder.ondataavailable = e => {
+        if (e.data && e.data.size > 0) audioChunks.push(e.data);
+      };
+      mediaRecorder.onstop = () => {
+        clearInterval(recTimer);
+        recTimer = null;
+        if (mediaStream) {
+          mediaStream.getTracks().forEach(t => t.stop());
+          mediaStream = null;
+        }
+        const blob = new Blob(audioChunks, { type: mediaRecorder.mimeType || "audio/webm" });
+        mediaRecorder = null;
+        if (blob.size < 200) {
+          resetMicUi();
+          return;
+        }
+        transcribeBlob(blob);
+      };
+
+      mediaRecorder.start();
+      recSeconds = 0;
+      btnMic.classList.add("recording");
+      const updateTimer = () => {
+        const m = Math.floor(recSeconds / 60);
+        const s = String(recSeconds % 60).padStart(2, "0");
+        btnMic.textContent = `■ ${m}:${s}`;
+      };
+      updateTimer();
+      recTimer = setInterval(() => { recSeconds += 1; updateTimer(); }, 1000);
+      chatInput.placeholder = "Listening… click the red button when done speaking";
+    }
+
+    btnMic.addEventListener("click", toggleMic);
+
+    document.querySelectorAll(".chip").forEach(chip => {
+      chip.addEventListener("click", () => sendChat(chip.dataset.prompt));
+    });
+
+    document.getElementById("btnClear").addEventListener("click", async () => {
+      await fetch("/api/chat/reset", { method: "POST" });
+      activeStepsEl = null;
+      activeStepsData = [];
+      messagesEl.innerHTML = `<div class="turn bot"><div class="avatar">EV3</div><div class="bubble">Started a fresh session! What should we do next?<div class="meta">History cleared</div></div></div>`;
+    });
+
+    async function emergencyStop() {
+      await haltEverything();
+    }
+    document.getElementById("btnStop").addEventListener("click", emergencyStop);
+    window.addEventListener("keydown", e => {
+      if (e.code === "Space" && !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) {
+        e.preventDefault();
+        emergencyStop();
+      }
+    });
+
+    async function pollStatus() {
+      try {
+        const data = await fetch("/api/status").then(r => r.json());
+        const st = data.status;
+        document.getElementById("connDot").className = "led" + (st.connected ? " ok" : "");
+        document.getElementById("connText").textContent = st.connected ? "EV3 Online" : "Waiting for EV3…";
+        document.getElementById("telState").textContent = st.telemetry.state || "unknown";
+        const col = st.telemetry.color || {};
+        const colName = col.connected === false ? "disconnected" : (col.name || "none");
+        document.getElementById("telColor").textContent = colName;
+        document.getElementById("telColorSwatch").style.background = colorToCss(colName);
+
+        if (data.nl) {
+          if (!modelsInitialized) {
+            if (Array.isArray(data.nl.gemini_models) && data.nl.gemini_models.length) {
+              providerModels.gemini = data.nl.gemini_models;
+            }
+            if (Array.isArray(data.nl.chatgpt_models) && data.nl.chatgpt_models.length) {
+              providerModels.chatgpt = data.nl.chatgpt_models;
+            }
+            modelsInitialized = true;
+            populateModelDropdown();
+          }
+          const g = data.nl.gemini_configured ? "Gemini ✓" : "Gemini ✗";
+          const c = data.nl.chatgpt_configured ? "ChatGPT ✓" : "ChatGPT ✗";
+          document.getElementById("providerStatus").textContent = `${c} · ${g}`;
+
+          if (activeStepsEl && data.nl.runner && activeStepsData.length > 0) {
+            renderStepsList(activeStepsEl, activeStepsData, data.nl.runner);
+          }
+          const runnerBusy = Boolean(data.nl.runner && data.nl.runner.running);
+          const ev3Busy = st.telemetry.state === "executing" || st.telemetry.state === "driving";
+          isRobotExecuting = runnerBusy || ev3Busy;
+          updateSendStopButton();
+        }
+      } catch (_) {}
+    }
+    setInterval(pollStatus, 350);
+    pollStatus();
+    chatInput.focus();
+  </script>
+</body>
+</html>

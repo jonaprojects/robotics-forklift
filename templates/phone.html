@@ -1,0 +1,1155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>EV3 Drive Studio — Phone Mode</title>
+  {% include "_theme.html" %}
+  <style>
+    .page {
+      display: flex;
+      flex-direction: column;
+      min-height: 100vh;
+    }
+
+    .subbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+      padding: 10px 24px;
+      background: rgba(10, 14, 23, 0.78);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .subbar-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .stage {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 26px;
+      padding: 28px 20px 40px;
+      max-width: 760px;
+      width: 100%;
+      margin: 0 auto;
+    }
+
+    /* Reactive Voice Orb */
+    .orb-shell {
+      position: relative;
+      width: 220px;
+      height: 220px;
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .orb-ring {
+      position: absolute;
+      inset: 0;
+      border-radius: 50%;
+      border: 1.5px solid rgba(56, 189, 248, 0.22);
+      transition: transform 0.08s linear, border-color 0.25s ease, opacity 0.25s ease;
+    }
+
+    .orb-ring.outer {
+      inset: -16px;
+      border-color: rgba(99, 102, 241, 0.14);
+    }
+
+    .orb {
+      width: 156px;
+      height: 156px;
+      border-radius: 50%;
+      background: radial-gradient(circle at 32% 30%, #38bdf8, #2563eb 55%, #1e1b4b 100%);
+      box-shadow: 0 0 42px rgba(56, 189, 248, 0.28), inset 0 2px 18px rgba(255, 255, 255, 0.25);
+      display: grid;
+      place-items: center;
+      transition: transform 0.08s linear, background 0.35s ease, box-shadow 0.35s ease;
+    }
+
+    .orb-shell.idle .orb {
+      background: radial-gradient(circle at 32% 30%, #334155, #1e293b 60%, #0f172a 100%);
+      box-shadow: 0 0 24px rgba(15, 23, 42, 0.7), inset 0 1px 10px rgba(255, 255, 255, 0.08);
+    }
+
+    .orb-shell.listening .orb {
+      background: radial-gradient(circle at 32% 30%, #38bdf8, #0284c7 58%, #0f172a 100%);
+      box-shadow: 0 0 48px rgba(56, 189, 248, 0.38), inset 0 2px 16px rgba(255, 255, 255, 0.25);
+    }
+
+    .orb-shell.recording .orb {
+      background: radial-gradient(circle at 32% 30%, #fb7185, #e11d48 56%, #4c0519 100%);
+      box-shadow: 0 0 68px rgba(244, 63, 94, 0.65), inset 0 2px 18px rgba(255, 255, 255, 0.35);
+    }
+
+    .orb-shell.recording .orb-ring {
+      border-color: rgba(251, 113, 133, 0.65);
+    }
+
+    .orb-shell.recording .orb-ring.outer {
+      border-color: rgba(244, 63, 94, 0.35);
+    }
+
+    .orb-shell.thinking .orb {
+      background: radial-gradient(circle at 32% 30%, #818cf8, #4f46e5 58%, #1e1b4b 100%);
+      animation: orb-breathe 1.2s ease-in-out infinite;
+    }
+
+    .orb-shell.speaking .orb {
+      background: radial-gradient(circle at 32% 30%, #34d399, #059669 58%, #064e3b 100%);
+      box-shadow: 0 0 64px rgba(16, 185, 129, 0.48), inset 0 2px 18px rgba(255, 255, 255, 0.3);
+      animation: orb-breathe 0.9s ease-in-out infinite;
+    }
+
+    @keyframes orb-breathe {
+      0%, 100% { transform: scale(1); }
+      50% { transform: scale(1.07); }
+    }
+
+    .call-status {
+      text-align: center;
+    }
+
+    .call-state-label {
+      font-size: 1.25rem;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+    }
+
+    .call-sub-label {
+      margin-top: 4px;
+      font-size: 0.84rem;
+      color: var(--text-secondary);
+    }
+
+    .subtitles {
+      width: 100%;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 16px 20px;
+      box-shadow: var(--shadow-card);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      min-height: 112px;
+    }
+
+    .sub-line {
+      display: flex;
+      gap: 10px;
+      align-items: baseline;
+      font-size: 0.94rem;
+      line-height: 1.45;
+    }
+
+    .sub-who {
+      font-family: var(--font-mono);
+      font-size: 0.72rem;
+      font-weight: 600;
+      color: var(--text-muted);
+      width: 38px;
+      flex-shrink: 0;
+    }
+
+    .sub-line.bot .sub-who { color: var(--green); }
+    .sub-line.user .sub-who { color: var(--accent); }
+
+    .sub-steps {
+      margin-top: 4px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .step-pill {
+      font-family: var(--font-mono);
+      font-size: 0.73rem;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: var(--surface-inset);
+      border: 1px solid var(--border);
+      color: var(--text-secondary);
+    }
+
+    .call-dock {
+      display: flex;
+      align-items: flex-start;
+      justify-content: center;
+      gap: 26px;
+      flex-wrap: wrap;
+    }
+
+    .dock-item {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .dock-caption {
+      font-size: 0.76rem;
+      font-weight: 500;
+      color: var(--text-secondary);
+    }
+
+    .circle-btn {
+      width: 56px;
+      height: 56px;
+      padding: 0;
+      border-radius: 50%;
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      color: var(--text);
+      display: grid;
+      place-items: center;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.28);
+    }
+
+    .circle-btn:hover:not(:disabled) {
+      background: var(--surface-hover);
+      transform: translateY(-1px);
+    }
+
+    .circle-btn.active {
+      background: rgba(239, 68, 68, 0.16);
+      border-color: rgba(248, 113, 113, 0.6);
+      color: #fca5a5;
+    }
+
+    .circle-btn.call-main {
+      width: 66px;
+      height: 66px;
+    }
+
+    .circle-btn.start {
+      background: linear-gradient(180deg, #10b981, #059669);
+      border-color: rgba(52, 211, 153, 0.55);
+      color: #fff;
+      box-shadow: 0 6px 24px rgba(16, 185, 129, 0.42);
+    }
+
+    .circle-btn.start:hover:not(:disabled) {
+      background: linear-gradient(180deg, #34d399, #059669);
+    }
+
+    .circle-btn.hangup {
+      background: linear-gradient(180deg, #ef4444, #dc2626);
+      border-color: rgba(248, 113, 113, 0.6);
+      color: #fff;
+      box-shadow: 0 6px 24px rgba(239, 68, 68, 0.45);
+    }
+
+    .circle-btn.hangup:hover:not(:disabled) {
+      background: linear-gradient(180deg, #f87171, #dc2626);
+    }
+
+    .lang-switch {
+      display: inline-flex;
+      padding: 3px;
+      background: var(--surface-inset);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      gap: 2px;
+    }
+
+    .lang-switch button {
+      padding: 4px 10px;
+      font-size: 0.78rem;
+      border-radius: 6px;
+      border: 0;
+      background: transparent;
+      color: var(--text-secondary);
+    }
+
+    .lang-switch button.active {
+      background: var(--surface);
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+
+    .meter-bar {
+      width: 180px;
+      height: 5px;
+      border-radius: 999px;
+      background: var(--surface-inset);
+      border: 1px solid var(--border);
+      overflow: hidden;
+    }
+
+    .meter-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, #38bdf8, #6366f1);
+      transition: width 0.06s linear;
+    }
+  </style>
+</head>
+<body>
+  <div class="page">
+    <nav class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="8" width="18" height="10" rx="3"/>
+            <circle cx="8" cy="18" r="2"/>
+            <circle cx="16" cy="18" r="2"/>
+            <path d="M12 8V4"/>
+            <circle cx="12" cy="3" r="1"/>
+          </svg>
+        </div>
+        <div>
+          <div class="brand-title">EV3 Drive Studio</div>
+          <div class="brand-sub">Hands-Free Voice Call Mode</div>
+        </div>
+      </div>
+
+      <div class="nav-tabs">
+        <a class="nav-tab" href="/">Control Center</a>
+        <a class="nav-tab" href="/chat">AI Car Chat</a>
+        <a class="nav-tab active" href="/phone">Phone Mode</a>
+        <a class="nav-tab" href="/gestures">Hand Gestures</a>
+      </div>
+
+      <div class="topbar-right">
+        <div class="status-pill">
+          <span id="connDot" class="led"></span>
+          <span id="connText">Waiting for EV3…</span>
+        </div>
+        <div class="status-pill">
+          <span id="telColorSwatch" class="color-swatch"></span>
+          <span id="telColor">none</span>
+        </div>
+        <div class="status-pill" style="font-family:var(--font-mono); font-size:0.76rem;">
+          <span id="telState">disconnected</span>
+        </div>
+        <button class="danger" id="btnStop" title="Emergency Stop (Spacebar)">■ E-STOP</button>
+      </div>
+    </nav>
+
+    <div class="subbar">
+      <div class="subbar-group">
+        <select id="phoneProvider" title="AI Engine">
+          <option value="chatgpt" selected>ChatGPT</option>
+          <option value="gemini">Gemini</option>
+          <option value="local">Local (Offline)</option>
+        </select>
+        <select id="phoneModel" style="min-width:190px;" title="Model"></select>
+        <select id="phoneLang" title="Speech language">
+          <option value="en" selected>Voice: English</option>
+          <option value="he">Voice: עברית (Hebrew)</option>
+          <option value="auto">Voice: Auto-detect</option>
+        </select>
+        <select id="phoneSttModel" title="Speech transcription model">
+          <option value="gpt-4o-transcribe" selected>STT: gpt-4o-transcribe</option>
+          <option value="gpt-4o-mini-transcribe">STT: gpt-4o-mini-transcribe</option>
+          <option value="whisper-1">STT: whisper-1</option>
+        </select>
+        <select id="phoneVoice" title="Car TTS voice">
+          <option value="coral" selected>TTS: Coral</option>
+          <option value="alloy">TTS: Alloy</option>
+          <option value="nova">TTS: Nova</option>
+          <option value="onyx">TTS: Onyx</option>
+          <option value="sage">TTS: Sage</option>
+          <option value="echo">TTS: Echo</option>
+        </select>
+      </div>
+      <div class="subbar-group">
+        <div class="lang-switch" role="group" aria-label="Interface language">
+          <button type="button" id="btnUiEn" class="active">EN</button>
+          <button type="button" id="btnUiHe">עברית</button>
+        </div>
+        <select id="listenMode" title="How speech turns are triggered">
+          <option value="vad" selected>Auto-Listen (Hands-Free)</option>
+          <option value="tap">Tap Orb to Talk (Noisy Room)</option>
+        </select>
+      </div>
+    </div>
+
+    <main class="stage">
+      <div class="orb-shell idle" id="orbShell" title="Click to talk or interrupt">
+        <div class="orb-ring outer" id="ringOuter"></div>
+        <div class="orb-ring" id="ringInner"></div>
+        <div class="orb" id="orbCore">
+          <svg id="orbIcon" width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/>
+            <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+            <line x1="12" x2="12" y1="19" y2="22"/>
+          </svg>
+        </div>
+      </div>
+
+      <div class="meter-bar" title="Live microphone level">
+        <div class="meter-fill" id="meterFill"></div>
+      </div>
+
+      <div class="call-status">
+        <div class="call-state-label" id="stateTitle">Ready to Call EV3</div>
+        <div class="call-sub-label" id="stateSub">Press Start Call for a continuous hands-free voice conversation.</div>
+      </div>
+
+      <div class="subtitles" id="subtitles">
+        <div class="sub-line user"><span class="sub-who" id="lblYou">YOU</span><span id="subUser" dir="auto" style="color:var(--text-muted);">—</span></div>
+        <div class="sub-line bot"><span class="sub-who" id="lblBot">EV3</span><span id="subBot" dir="auto" style="color:var(--text-muted);">Waiting for call…</span></div>
+        <div class="sub-steps" id="subSteps"></div>
+      </div>
+
+      <div class="call-dock">
+        <div class="dock-item">
+          <button class="circle-btn" id="btnMute" disabled aria-label="Mute Microphone" title="Mute / Unmute">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/>
+              <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+              <line x1="12" x2="12" y1="19" y2="22"/>
+            </svg>
+          </button>
+          <span class="dock-caption" id="capMute">Mute</span>
+        </div>
+
+        <div class="dock-item">
+          <button class="circle-btn call-main start" id="btnCall" aria-label="Start Call" title="Start / End Call">
+            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/>
+            </svg>
+          </button>
+          <span class="dock-caption" id="capCall">Call</span>
+        </div>
+
+        <div class="dock-item">
+          <button class="circle-btn" id="btnInterrupt" disabled aria-label="Stop and Interrupt" title="Interrupt / Stop EV3">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
+              <rect x="4" y="4" width="16" height="16" rx="3.5"/>
+            </svg>
+          </button>
+          <span class="dock-caption" id="capStop">Stop</span>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script>
+    const orbShell = document.getElementById("orbShell");
+    const orbCore = document.getElementById("orbCore");
+    const ringInner = document.getElementById("ringInner");
+    const ringOuter = document.getElementById("ringOuter");
+    const meterFill = document.getElementById("meterFill");
+    const stateTitle = document.getElementById("stateTitle");
+    const stateSub = document.getElementById("stateSub");
+    const subUser = document.getElementById("subUser");
+    const subBot = document.getElementById("subBot");
+    const subSteps = document.getElementById("subSteps");
+
+    const btnCall = document.getElementById("btnCall");
+    const btnMute = document.getElementById("btnMute");
+    const btnInterrupt = document.getElementById("btnInterrupt");
+    const capCall = document.getElementById("capCall");
+    const capMute = document.getElementById("capMute");
+    const capStop = document.getElementById("capStop");
+    const lblYou = document.getElementById("lblYou");
+    const btnUiEn = document.getElementById("btnUiEn");
+    const btnUiHe = document.getElementById("btnUiHe");
+    const stageEl = document.querySelector(".stage");
+
+    const ICON_PHONE_START = `<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>`;
+    const ICON_PHONE_HANGUP = `<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.68 13.31a16 16 0 0 0 3.41 2.6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7 2 2 0 0 1 1.72 2v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.42 19.42 0 0 1-3.33-2.67m-2.67-3.34a19.79 19.79 0 0 1-3.07-8.63A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91"/><line x1="22" y1="2" x2="2" y2="22"/></svg>`;
+    const ICON_MIC_ON = `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" x2="12" y1="19" y2="22"/></svg>`;
+    const ICON_MIC_OFF = `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><line x1="2" y1="2" x2="22" y2="22"/><path d="M18.89 13.23A7.12 7.12 0 0 0 19 12v-2"/><path d="M5 10v2a7 7 0 0 0 12 5"/><path d="M15 9.34V5a3 3 0 0 0-5.68-1.33"/><path d="M9 9v3a3 3 0 0 0 5.12 2.12"/><line x1="12" x2="12" y1="19" y2="22"/></svg>`;
+
+    const I18N = {
+      en: {
+        readyTitle: "Ready to Call EV3",
+        readySub: "Press Call for a continuous hands-free voice conversation.",
+        endedTitle: "Call Ended",
+        endedSub: "Press Call to reconnect.",
+        listeningTitle: "Listening…",
+        listeningSubVad: "Speak naturally in English or Hebrew.",
+        listeningTitleTap: "Tap Orb to Speak",
+        listeningSubTap: "Tap-to-talk mode active (noisy room).",
+        mutedTitle: "Microphone Muted",
+        mutedSub: "Unmute to talk to the EV3 car.",
+        recordingTitle: "Hearing you…",
+        recordingSubVad: "Keep talking — pause briefly when finished.",
+        recordingSubManual: "Recording… press Space or tap orb when done.",
+        recordingSubTap: "Tap the orb or press Space to send.",
+        thinkingTitle: "Understanding…",
+        thinkingSub: "Transcribing speech & planning action.",
+        speakingTitle: "EV3 Speaking…",
+        speakingSub: "Tap orb or Spacebar to interrupt.",
+        connectedSubBot: "Connected! Say a command anytime.",
+        waitingBot: "Waiting for call…",
+        you: "YOU",
+        call: "Call",
+        hangup: "Hang Up",
+        mute: "Mute",
+        unmute: "Unmute",
+        stop: "Stop",
+        vadOpt: "Auto-Listen (Hands-Free)",
+        tapOpt: "Tap Orb to Talk (Noisy Room)",
+      },
+      he: {
+        readyTitle: "מוכן לשיחה עם ה־EV3",
+        readySub: "לחץ על התקשר לשיחה קולית רציפה ללא ידיים.",
+        endedTitle: "השיחה הסתיימה",
+        endedSub: "לחץ על התקשר כדי להתחבר מחדש.",
+        listeningTitle: "מקשיב…",
+        listeningSubVad: "דבר בחופשיות בעברית או באנגלית.",
+        listeningTitleTap: "לחץ על הכדור כדי לדבר",
+        listeningSubTap: "מצב לחיצה לדיבור פעיל (חדר רועש).",
+        mutedTitle: "המיקרופון מושתק",
+        mutedSub: "בטל השתקה כדי לדבר עם הרכב.",
+        recordingTitle: "שומע אותך…",
+        recordingSubVad: "המשך לדבר — עצור לרגע כשתסיים.",
+        recordingSubManual: "מקליט… לחץ רווח או על הכדור כשתסיים.",
+        recordingSubTap: "לחץ שוב על הכדור או רווח כדי לשלוח.",
+        thinkingTitle: "מעבד…",
+        thinkingSub: "מתמלל דיבור ומתכנן פעולה.",
+        speakingTitle: "ה־EV3 מדבר…",
+        speakingSub: "לחץ על הכדור או רווח כדי לעצור.",
+        connectedSubBot: "מחובר! תן פקודה בכל רגע.",
+        waitingBot: "ממתין לשיחה…",
+        you: "אתה",
+        call: "התקשר",
+        hangup: "נתק",
+        mute: "השתק",
+        unmute: "בטל השתקה",
+        stop: "עצור",
+        vadOpt: "האזנה אוטומטית (ללא ידיים)",
+        tapOpt: "לחיצה לדיבור (חדר רועש)",
+      },
+    };
+    let uiLang = "en";
+    const t = (key) => I18N[uiLang][key];
+
+    function applyUiLanguage(lang, syncVoice = true) {
+      uiLang = lang === "he" ? "he" : "en";
+      btnUiEn.classList.toggle("active", uiLang === "en");
+      btnUiHe.classList.toggle("active", uiLang === "he");
+      stageEl.dir = uiLang === "he" ? "rtl" : "ltr";
+      lblYou.textContent = t("you");
+      capCall.textContent = callActive ? t("hangup") : t("call");
+      capMute.textContent = isMuted ? t("unmute") : t("mute");
+      capStop.textContent = t("stop");
+      listenMode.options[0].textContent = t("vadOpt");
+      listenMode.options[1].textContent = t("tapOpt");
+      if (syncVoice) {
+        phoneLang.value = uiLang === "he" ? "he" : "en";
+        if (callActive) startStopSpotter();
+      }
+      if (!callActive) {
+        stateTitle.textContent = t("readyTitle");
+        stateSub.textContent = t("readySub");
+        if (subUser.textContent === "—") subBot.textContent = t("waitingBot");
+      } else if (callState === "listening") {
+        resumeListening();
+      }
+    }
+
+    btnUiEn.addEventListener("click", () => applyUiLanguage("en", true));
+    btnUiHe.addEventListener("click", () => applyUiLanguage("he", true));
+    const phoneProvider = document.getElementById("phoneProvider");
+    const phoneModel = document.getElementById("phoneModel");
+    const phoneLang = document.getElementById("phoneLang");
+    const phoneSttModel = document.getElementById("phoneSttModel");
+    const phoneVoice = document.getElementById("phoneVoice");
+    const listenMode = document.getElementById("listenMode");
+
+    let providerModels = {
+      gemini: ["gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3.6-flash", "gemini-4-neon"],
+      chatgpt: ["gpt-6-luna", "gpt-6-sol", "gpt-6-astra", "gpt-6.1-sol", "gpt-5.4-mini", "gpt-4o-mini"],
+    };
+    let modelsInitialized = false;
+
+    function populateModels() {
+      const p = phoneProvider.value;
+      phoneModel.innerHTML = "";
+      if (p === "local") {
+        phoneModel.disabled = true;
+        const o = document.createElement("option");
+        o.value = ""; o.textContent = "(offline local)";
+        phoneModel.appendChild(o);
+        return;
+      }
+      phoneModel.disabled = false;
+      (p === "chatgpt" ? providerModels.chatgpt : providerModels.gemini).forEach(m => {
+        const o = document.createElement("option");
+        o.value = m; o.textContent = m;
+        phoneModel.appendChild(o);
+      });
+    }
+    phoneProvider.addEventListener("change", populateModels);
+    populateModels();
+
+    // --- Phone Call State Machine ---
+    // States: idle | listening | recording | thinking | speaking
+    let callActive = false;
+    let callState = "idle";
+    let isMuted = false;
+
+    let mediaStream = null;
+    let audioCtx = null;
+    let analyser = null;
+    let vadRaf = null;
+    let recorder = null;
+    let recChunks = [];
+    let speechStartedAt = 0;
+    let lastVoiceAt = 0;
+
+    let currentAudio = null;
+    let ttsCancelResolve = null;
+    let activeAbort = null;
+    let turnGen = 0;
+
+    const SPEECH_THRESHOLD = 0.022;
+    const BARGE_IN_THRESHOLD = 0.048;
+    const BARGE_IN_HOLD_MS = 160;
+    const SILENCE_HOLD_MS = 1350;
+    const MIN_SPEECH_MS = 450;
+    const MAX_TURN_MS = 25000;
+    let bargeInStartedAt = 0;
+    let manualRecording = false;
+    let skipNextRecorderSend = false;
+    let stopSpotter = null;
+    let lastFastStopAt = 0;
+
+    const STOP_WORD_EN_RE = /\b(stop|halt|freeze)\b/i;
+    const STOP_WORD_HE_RE = /(?:^|[\s.,!?])(עצור|תעצור|סטופ)(?:$|[\s.,!?])/;
+
+    // Subtle synthesized phone-app UI sound effects (no external files)
+    let sfxCtx = null;
+    function getSfxCtx() {
+      if (!sfxCtx) sfxCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (sfxCtx.state === "suspended") sfxCtx.resume().catch(() => {});
+      return sfxCtx;
+    }
+
+    function playChime(notes) {
+      try {
+        const ctx = getSfxCtx();
+        let offset = ctx.currentTime + 0.01;
+        for (const [freq, dur, gainPeak] of notes) {
+          const osc = ctx.createOscillator();
+          const gain = ctx.createGain();
+          osc.type = "sine";
+          osc.frequency.setValueAtTime(freq, offset);
+          gain.gain.setValueAtTime(0.0001, offset);
+          gain.gain.exponentialRampToValueAtTime(gainPeak || 0.09, offset + 0.015);
+          gain.gain.exponentialRampToValueAtTime(0.0001, offset + dur);
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start(offset);
+          osc.stop(offset + dur + 0.02);
+          offset += dur * 0.85;
+        }
+      } catch (_) {}
+    }
+
+    const sfxCallStart = () => playChime([[523.25, 0.11, 0.08], [659.25, 0.11, 0.08], [783.99, 0.16, 0.09]]);
+    const sfxCallEnd = () => playChime([[587.33, 0.11, 0.08], [440.0, 0.16, 0.08]]);
+    const sfxMute = () => playChime([[370.0, 0.09, 0.07]]);
+    const sfxUnmute = () => playChime([[620.0, 0.09, 0.07]]);
+    const sfxBargeIn = () => playChime([[660.0, 0.07, 0.08], [880.0, 0.09, 0.08]]);
+    const sfxSent = () => playChime([[520.0, 0.06, 0.06]]);
+
+    function setCallState(next, title, sub) {
+      callState = next;
+      orbShell.className = "orb-shell " + next;
+      if (title) stateTitle.textContent = title;
+      if (sub !== undefined) stateSub.textContent = sub;
+      if (next === "idle") {
+        orbCore.style.transform = "";
+        ringInner.style.transform = "";
+        ringOuter.style.transform = "";
+        meterFill.style.width = "0%";
+      }
+    }
+
+    function pickMime() {
+      for (const m of ["audio/webm;codecs=opus", "audio/webm", "audio/mp4", "audio/ogg;codecs=opus"]) {
+        if (window.MediaRecorder && MediaRecorder.isTypeSupported(m)) return m;
+      }
+      return "";
+    }
+
+    function stopTtsPlayback() {
+      if (currentAudio) {
+        try { currentAudio.pause(); currentAudio.src = ""; } catch (_) {}
+        currentAudio = null;
+      }
+      if (ttsCancelResolve) {
+        const fn = ttsCancelResolve;
+        ttsCancelResolve = null;
+        fn();
+      }
+      if ("speechSynthesis" in window) {
+        try { window.speechSynthesis.cancel(); } catch (_) {}
+      }
+    }
+
+    function triggerFastVoiceStop(matchedWord) {
+      const now = performance.now();
+      if (now - lastFastStopAt < 1500) return;
+      lastFastStopAt = now;
+
+      turnGen++;
+      if (activeAbort) { activeAbort.abort(); activeAbort = null; }
+      stopTtsPlayback();
+      fetch("/api/stop", { method: "POST" }).catch(() => {});
+      sfxMute();
+
+      if (recorder && recorder.state === "recording") {
+        skipNextRecorderSend = true;
+        try { recorder.stop(); } catch (_) {}
+      }
+
+      subUser.style.color = "var(--text)";
+      subUser.textContent = matchedWord + " (instant)";
+      subBot.style.color = "var(--green)";
+      subBot.textContent = uiLang === "he" ? "עצרתי מיד!" : "Stopped immediately!";
+      subSteps.innerHTML = `<span class="step-pill">stop (fast-path)</span>`;
+      if (callActive) resumeListening();
+    }
+
+    function stopStopSpotter() {
+      if (stopSpotter) {
+        const ref = stopSpotter;
+        stopSpotter = null;
+        ref.onend = null;
+        ref.onresult = null;
+        ref.onerror = null;
+        try { ref.stop(); } catch (_) {}
+      }
+    }
+
+    function startStopSpotter() {
+      stopStopSpotter();
+      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+      if (!SR || !callActive) return;
+      try {
+        const rec = new SR();
+        rec.continuous = true;
+        rec.interimResults = true;
+        rec.lang = phoneLang.value === "he" ? "he-IL" : "en-US";
+        rec.onresult = (event) => {
+          if (!callActive || isMuted || callState === "speaking") return;
+          for (let i = event.resultIndex; i < event.results.length; i++) {
+            const phrase = (event.results[i][0] && event.results[i][0].transcript) || "";
+            const mEn = phrase.match(STOP_WORD_EN_RE);
+            const mHe = phrase.match(STOP_WORD_HE_RE);
+            if (mEn) { triggerFastVoiceStop(mEn[1]); return; }
+            if (mHe) { triggerFastVoiceStop(mHe[1]); return; }
+          }
+        };
+        rec.onerror = () => {};
+        rec.onend = () => {
+          if (callActive && stopSpotter === rec) {
+            setTimeout(() => {
+              if (callActive && stopSpotter === rec) {
+                try { rec.start(); } catch (_) {}
+              }
+            }, 300);
+          }
+        };
+        stopSpotter = rec;
+        rec.start();
+      } catch (_) {
+        stopSpotter = null;
+      }
+    }
+
+    function startTurnRecording(isManual = false) {
+      if (!callActive || !mediaStream || recorder) return;
+      manualRecording = Boolean(isManual);
+      recChunks = [];
+      skipNextRecorderSend = false;
+      const mime = pickMime();
+      recorder = mime ? new MediaRecorder(mediaStream, { mimeType: mime }) : new MediaRecorder(mediaStream);
+      recorder.ondataavailable = e => {
+        if (e.data && e.data.size > 0) recChunks.push(e.data);
+      };
+      recorder.onstop = () => {
+        const blob = new Blob(recChunks, { type: (recorder && recorder.mimeType) || "audio/webm" });
+        recorder = null;
+        manualRecording = false;
+        if (skipNextRecorderSend) {
+          skipNextRecorderSend = false;
+          return;
+        }
+        if (!callActive || blob.size < 350) {
+          if (callActive && callState === "recording") resumeListening();
+          return;
+        }
+        sfxSent();
+        processTurn(blob);
+      };
+      speechStartedAt = performance.now();
+      lastVoiceAt = speechStartedAt;
+      recorder.start();
+      const subHint = manualRecording
+        ? t("recordingSubManual")
+        : (listenMode.value === "vad" ? t("recordingSubVad") : t("recordingSubTap"));
+      setCallState("recording", t("recordingTitle"), subHint);
+    }
+
+    function stopTurnRecording() {
+      if (recorder && recorder.state === "recording") {
+        recorder.stop();
+      }
+    }
+
+    function resumeListening() {
+      if (!callActive) return;
+      if (isMuted) {
+        setCallState("listening", t("mutedTitle"), t("mutedSub"));
+      } else if (listenMode.value === "vad") {
+        setCallState("listening", t("listeningTitle"), t("listeningSubVad"));
+      } else {
+        setCallState("listening", t("listeningTitleTap"), t("listeningSubTap"));
+      }
+    }
+
+    function vadLoop() {
+      if (!callActive || !analyser) return;
+      const data = new Uint8Array(analyser.fftSize);
+      analyser.getByteTimeDomainData(data);
+      let sum = 0;
+      for (let i = 0; i < data.length; i++) {
+        const v = (data[i] - 128) / 128;
+        sum += v * v;
+      }
+      const rms = Math.sqrt(sum / data.length);
+      const pct = Math.min(100, Math.round(rms * 650));
+
+      if (!isMuted && (callState === "listening" || callState === "recording")) {
+        meterFill.style.width = pct + "%";
+        const scale = 1 + Math.min(0.18, rms * 1.9);
+        orbCore.style.transform = `scale(${scale.toFixed(3)})`;
+        ringInner.style.transform = `scale(${(1 + Math.min(0.24, rms * 2.5)).toFixed(3)})`;
+        ringOuter.style.transform = `scale(${(1 + Math.min(0.32, rms * 3.2)).toFixed(3)})`;
+      } else if (!isMuted && (callState === "speaking" || callState === "thinking")) {
+        meterFill.style.width = pct + "%";
+      } else {
+        meterFill.style.width = "0%";
+        orbCore.style.transform = "";
+      }
+
+      if (!isMuted && listenMode.value === "vad") {
+        const now = performance.now();
+        if (callState === "speaking" || callState === "thinking") {
+          // Voice barge-in: speaking clearly while EV3 is thinking or speaking interrupts immediately
+          if (rms >= BARGE_IN_THRESHOLD) {
+            if (!bargeInStartedAt) bargeInStartedAt = now;
+            if (now - bargeInStartedAt >= BARGE_IN_HOLD_MS) {
+              bargeInStartedAt = 0;
+              bargeInAndRecord(false);
+            }
+          } else {
+            bargeInStartedAt = 0;
+          }
+        } else if (callState === "listening" && rms >= SPEECH_THRESHOLD) {
+          startTurnRecording(false);
+        } else if (callState === "recording" && !manualRecording) {
+          // Only auto-stop hands-free VAD recordings; Spacebar/orb manual recordings wait for user
+          if (rms >= SPEECH_THRESHOLD * 0.55) {
+            lastVoiceAt = now;
+          }
+          const elapsed = now - speechStartedAt;
+          const silentFor = now - lastVoiceAt;
+          if ((elapsed >= MIN_SPEECH_MS && silentFor >= SILENCE_HOLD_MS) || elapsed >= MAX_TURN_MS) {
+            stopTurnRecording();
+          }
+        }
+      }
+
+      vadRaf = requestAnimationFrame(vadLoop);
+    }
+
+    async function speakReply(text, myGen) {
+      if (!callActive || !text || myGen !== turnGen) return;
+      setCallState("speaking", t("speakingTitle"), t("speakingSub"));
+      try {
+        activeAbort = new AbortController();
+        const resp = await fetch("/api/tts", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal: activeAbort.signal,
+          body: JSON.stringify({ text, voice: phoneVoice.value }),
+        });
+        if (!resp.ok) throw new Error("TTS HTTP " + resp.status);
+        const blob = await resp.blob();
+        if (!callActive || myGen !== turnGen) return;
+        const url = URL.createObjectURL(blob);
+        await new Promise((resolve) => {
+          const audio = new Audio(url);
+          currentAudio = audio;
+          let finished = false;
+          const done = () => {
+            if (finished) return;
+            finished = true;
+            URL.revokeObjectURL(url);
+            if (currentAudio === audio) currentAudio = null;
+            if (ttsCancelResolve === done) ttsCancelResolve = null;
+            resolve();
+          };
+          ttsCancelResolve = done;
+          audio.onended = done;
+          audio.onerror = done;
+          audio.play().catch(done);
+        });
+      } catch (err) {
+        if (err && err.name === "AbortError") return;
+        if ("speechSynthesis" in window && callActive && myGen === turnGen) {
+          await new Promise((resolve) => {
+            const u = new SpeechSynthesisUtterance(text);
+            ttsCancelResolve = resolve;
+            u.onend = () => { ttsCancelResolve = null; resolve(); };
+            u.onerror = () => { ttsCancelResolve = null; resolve(); };
+            window.speechSynthesis.speak(u);
+          });
+        }
+      } finally {
+        if (myGen === turnGen) activeAbort = null;
+      }
+    }
+
+    async function processTurn(blob) {
+      const myGen = ++turnGen;
+      setCallState("thinking", t("thinkingTitle"), t("thinkingSub"));
+      try {
+        activeAbort = new AbortController();
+        const fd = new FormData();
+        const ext = (blob.type || "").includes("mp4") ? "mp4" : ((blob.type || "").includes("ogg") ? "ogg" : "webm");
+        fd.append("audio", blob, `call.${ext}`);
+        fd.append("language", phoneLang.value);
+        fd.append("model", phoneSttModel.value);
+
+        const tr = await fetch("/api/transcribe", {
+          method: "POST",
+          signal: activeAbort.signal,
+          body: fd,
+        }).then(r => r.json());
+
+        if (!callActive || myGen !== turnGen) return;
+        if (!tr.ok || !tr.text || !tr.text.trim()) {
+          resumeListening();
+          return;
+        }
+
+        const transcript = tr.text.trim();
+        subUser.style.color = "var(--text)";
+        subUser.textContent = transcript;
+        subBot.style.color = "var(--text-muted)";
+        subBot.textContent = "Thinking…";
+        subSteps.innerHTML = "";
+
+        const chatRes = await fetch("/api/chat", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal: activeAbort.signal,
+          body: JSON.stringify({
+            message: transcript,
+            provider: phoneProvider.value,
+            model: phoneModel.value || null,
+            execute: true,
+          }),
+        }).then(r => r.json());
+
+        if (!callActive || myGen !== turnGen) return;
+        if (!chatRes.ok) {
+          subBot.style.color = "#f87171";
+          subBot.textContent = "Error: " + (chatRes.error || "Unknown error");
+          resumeListening();
+          return;
+        }
+
+        const replyText = chatRes.reply || "On it!";
+        subBot.style.color = "var(--text)";
+        subBot.textContent = replyText;
+        const steps = chatRes.steps || [];
+        subSteps.innerHTML = steps.map(s => `<span class="step-pill">${s.action || s.type}${s.duration ? " " + s.duration + "s" : ""}${s.turn_degrees ? " " + s.turn_degrees + "°" : ""}${s.stop_on_color ? " → " + s.stop_on_color : ""}</span>`).join("");
+
+        await speakReply(replyText, myGen);
+      } catch (err) {
+        if ((!err || err.name !== "AbortError") && myGen === turnGen) {
+          subBot.style.color = "#f87171";
+          subBot.textContent = "Call error: " + err;
+        }
+      } finally {
+        if (myGen === turnGen) {
+          activeAbort = null;
+          if (callActive) resumeListening();
+        }
+      }
+    }
+
+    async function startCall() {
+      try {
+        mediaStream = await navigator.mediaDevices.getUserMedia({
+          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+        });
+      } catch (err) {
+        stateTitle.textContent = "Microphone Required";
+        stateSub.textContent = err.message;
+        return;
+      }
+
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      const src = audioCtx.createMediaStreamSource(mediaStream);
+      analyser = audioCtx.createAnalyser();
+      analyser.fftSize = 1024;
+      src.connect(analyser);
+
+      callActive = true;
+      isMuted = false;
+      sfxCallStart();
+      btnCall.innerHTML = ICON_PHONE_HANGUP;
+      btnCall.className = "circle-btn call-main hangup";
+      capCall.textContent = t("hangup");
+      btnMute.disabled = false;
+      btnMute.innerHTML = ICON_MIC_ON;
+      btnMute.classList.remove("active");
+      capMute.textContent = t("mute");
+      btnInterrupt.disabled = false;
+      subBot.textContent = t("connectedSubBot");
+
+      resumeListening();
+      vadLoop();
+      startStopSpotter();
+    }
+
+    function endCall() {
+      if (callActive) sfxCallEnd();
+      callActive = false;
+      stopStopSpotter();
+      if (vadRaf) cancelAnimationFrame(vadRaf);
+      vadRaf = null;
+      if (activeAbort) { activeAbort.abort(); activeAbort = null; }
+      if (recorder && recorder.state === "recording") {
+        try { recorder.stop(); } catch (_) {}
+      }
+      recorder = null;
+      stopTtsPlayback();
+      if (mediaStream) {
+        mediaStream.getTracks().forEach(t => t.stop());
+        mediaStream = null;
+      }
+      if (audioCtx) {
+        try { audioCtx.close(); } catch (_) {}
+        audioCtx = null;
+      }
+      analyser = null;
+
+      btnCall.innerHTML = ICON_PHONE_START;
+      btnCall.className = "circle-btn call-main start";
+      capCall.textContent = t("call");
+      btnMute.disabled = true;
+      btnMute.innerHTML = ICON_MIC_ON;
+      btnMute.classList.remove("active");
+      capMute.textContent = t("mute");
+      btnInterrupt.disabled = true;
+      setCallState("idle", t("endedTitle"), t("endedSub"));
+    }
+
+    async function interruptAndStop() {
+      turnGen++;
+      if (activeAbort) { activeAbort.abort(); activeAbort = null; }
+      stopTtsPlayback();
+      try { await fetch("/api/stop", { method: "POST" }); } catch (_) {}
+      if (callActive) resumeListening();
+    }
+
+    function bargeInAndRecord(isManual = true) {
+      if (!callActive) return;
+      turnGen++;
+      if (activeAbort) { activeAbort.abort(); activeAbort = null; }
+      stopTtsPlayback();
+      fetch("/api/stop", { method: "POST" }).catch(() => {});
+      sfxBargeIn();
+      if (isMuted) {
+        isMuted = false;
+        btnMute.innerHTML = ICON_MIC_ON;
+        capMute.textContent = t("mute");
+        btnMute.classList.remove("active");
+      }
+      startTurnRecording(isManual);
+    }
+
+    btnCall.addEventListener("click", () => (callActive ? endCall() : startCall()));
+
+    btnMute.addEventListener("click", () => {
+      if (!callActive) return;
+      isMuted = !isMuted;
+      if (isMuted) sfxMute(); else sfxUnmute();
+      btnMute.innerHTML = isMuted ? ICON_MIC_OFF : ICON_MIC_ON;
+      capMute.textContent = isMuted ? t("unmute") : t("mute");
+      btnMute.classList.toggle("active", isMuted);
+      if (isMuted && callState === "recording") stopTurnRecording();
+      resumeListening();
+    });
+
+    btnInterrupt.addEventListener("click", interruptAndStop);
+    document.getElementById("btnStop").addEventListener("click", interruptAndStop);
+    listenMode.addEventListener("change", () => { if (callActive) resumeListening(); });
+    phoneLang.addEventListener("change", () => { if (callActive) startStopSpotter(); });
+
+    orbShell.addEventListener("click", () => {
+      if (!callActive) { startCall(); return; }
+      if (callState === "speaking" || callState === "thinking") {
+        bargeInAndRecord(true);
+        return;
+      }
+      if (callState === "recording") {
+        stopTurnRecording();
+      } else if (callState === "listening" && !isMuted) {
+        startTurnRecording(true);
+      }
+    });
+
+    window.addEventListener("keydown", e => {
+      if (e.code === "Space" && !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) {
+        e.preventDefault();
+        if (e.repeat) return;
+        if (!callActive) { startCall(); return; }
+        if (callState === "recording") {
+          stopTurnRecording();
+        } else {
+          bargeInAndRecord(true);
+        }
+      }
+    });
+
+    async function pollStatus() {
+      try {
+        const data = await fetch("/api/status").then(r => r.json());
+        const st = data.status;
+        document.getElementById("connDot").className = "led" + (st.connected ? " ok" : "");
+        document.getElementById("connText").textContent = st.connected ? "EV3 Online" : "Waiting for EV3…";
+        document.getElementById("telState").textContent = st.telemetry.state || "unknown";
+        const col = st.telemetry.color || {};
+        const colName = col.connected === false ? "disconnected" : (col.name || "none");
+        document.getElementById("telColor").textContent = colName;
+        document.getElementById("telColorSwatch").style.background = colorToCss(colName);
+
+        if (data.nl && !modelsInitialized) {
+          if (Array.isArray(data.nl.gemini_models) && data.nl.gemini_models.length) providerModels.gemini = data.nl.gemini_models;
+          if (Array.isArray(data.nl.chatgpt_models) && data.nl.chatgpt_models.length) providerModels.chatgpt = data.nl.chatgpt_models;
+          modelsInitialized = true;
+          populateModels();
+        }
+      } catch (_) {}
+    }
+    setInterval(pollStatus, 400);
+    pollStatus();
+  </script>
+</body>
+</html>

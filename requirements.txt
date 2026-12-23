@@ -1,0 +1,2 @@
+# PC-side dependencies (EV3 brick uses built-in Python 3.5 + ev3dev2)
+flask>=3.0.0

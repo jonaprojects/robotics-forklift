@@ -1,0 +1,597 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>G1 Forklift — Motor Inspection Lab</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #080b12;
+      --surface: #141a29;
+      --surface-hover: #1c2438;
+      --surface-inset: #0a0e17;
+      --border: rgba(148, 163, 184, 0.14);
+      --border-strong: rgba(148, 163, 184, 0.26);
+      --text: #f1f5f9;
+      --text-sec: #94a3b8;
+      --muted: #64748b;
+      --accent: #38bdf8;
+      --green: #10b981;
+      --red: #ef4444;
+      --amber: #f59e0b;
+      --font-sans: "Inter", system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      --font-mono: "JetBrains Mono", ui-monospace, Consolas, monospace;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      background:
+        radial-gradient(1100px 520px at 12% -10%, rgba(56, 189, 248, 0.08), transparent 60%),
+        radial-gradient(900px 460px at 90% -15%, rgba(16, 185, 129, 0.07), transparent 55%),
+        var(--bg);
+      color: var(--text);
+      font-family: var(--font-sans);
+    }
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 30;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 12px;
+      padding: 12px 24px;
+      background: rgba(15, 20, 32, 0.86);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+    }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand-mark {
+      width: 34px; height: 34px; border-radius: 10px;
+      background: linear-gradient(135deg, #f59e0b, #ea580c);
+      display: grid; place-items: center; font-weight: 800; color: #fff; font-size: 0.9rem;
+      box-shadow: 0 4px 14px rgba(245, 158, 11, 0.35);
+    }
+    .brand-title { font-size: 1rem; font-weight: 700; }
+    .brand-sub { font-size: 0.74rem; color: var(--text-sec); }
+    .nav-tabs {
+      display: inline-flex; align-items: center; gap: 4px; padding: 4px;
+      background: var(--surface-inset); border: 1px solid var(--border); border-radius: 10px;
+    }
+    .nav-tab {
+      padding: 6px 13px; border-radius: 7px; font-size: 0.82rem; font-weight: 500;
+      color: var(--text-sec); text-decoration: none;
+    }
+    .nav-tab:hover { color: var(--text); background: rgba(255, 255, 255, 0.04); }
+    .nav-tab.active { color: var(--text); background: var(--surface); border: 1px solid var(--border); }
+    .topbar-right { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .pill {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 6px 12px; border-radius: 999px;
+      background: var(--surface); border: 1px solid var(--border);
+      font-size: 0.8rem; font-weight: 500;
+    }
+    .led { width: 9px; height: 9px; border-radius: 50%; background: var(--red); }
+    .led.ok { background: var(--green); box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.22); }
+
+    button {
+      font-family: var(--font-sans); font-size: 0.83rem; font-weight: 500;
+      color: var(--text); background: var(--surface);
+      border: 1px solid var(--border-strong); border-radius: 8px;
+      padding: 7px 12px; cursor: pointer; user-select: none;
+      transition: background 0.14s, border-color 0.14s, transform 0.08s;
+    }
+    button:hover:not(:disabled) { background: var(--surface-hover); border-color: rgba(148, 163, 184, 0.42); }
+    button:active:not(:disabled) { transform: translateY(1px); }
+    button.primary { background: linear-gradient(180deg, #0ea5e9, #0284c7); border-color: rgba(56, 189, 248, 0.55); color: #fff; font-weight: 600; }
+    button.danger { background: linear-gradient(180deg, #ef4444, #dc2626); border-color: rgba(248, 113, 113, 0.55); color: #fff; font-weight: 700; }
+    button.amber { background: rgba(245, 158, 11, 0.14); border-color: rgba(245, 158, 11, 0.45); color: #fcd34d; }
+    button.ghost { background: transparent; border-color: var(--border); color: var(--text-sec); }
+    button.is-active { background: #0284c7; border-color: #38bdf8; color: #fff; }
+
+    select, input[type="text"], textarea {
+      font-family: var(--font-sans); font-size: 0.84rem;
+      color: var(--text); background: var(--surface-inset);
+      border: 1px solid var(--border-strong); border-radius: 8px;
+      padding: 6px 10px; outline: none;
+    }
+    input[type="range"] { accent-color: var(--accent); cursor: pointer; }
+
+    .container { max-width: 1340px; margin: 0 auto; padding: 20px 24px 36px; }
+    .motors-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+      margin-bottom: 18px;
+    }
+    .bottom-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.3fr);
+      gap: 16px;
+    }
+    @media (max-width: 960px) {
+      .motors-grid, .bottom-grid { grid-template-columns: 1fr; }
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px 18px;
+      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.24);
+    }
+    .card.stalled { border-color: rgba(239, 68, 68, 0.65); }
+    .card-head {
+      display: flex; justify-content: space-between; align-items: flex-start;
+      gap: 10px; margin-bottom: 12px;
+    }
+    .port-badge {
+      display: inline-flex; align-items: center; gap: 8px;
+    }
+    .port-tag {
+      font-family: var(--font-mono); font-weight: 700; font-size: 0.86rem;
+      padding: 3px 9px; border-radius: 6px;
+      background: rgba(56, 189, 248, 0.14); color: var(--accent);
+      border: 1px solid rgba(56, 189, 248, 0.3);
+    }
+    .port-tag.mech { background: rgba(245, 158, 11, 0.14); color: #fbbf24; border-color: rgba(245, 158, 11, 0.32); }
+    .motor-name { font-weight: 600; font-size: 0.96rem; }
+    .motor-note { font-size: 0.74rem; color: var(--muted); margin-top: 2px; }
+
+    .readout-row {
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px;
+      margin-bottom: 12px;
+    }
+    .stat {
+      background: var(--surface-inset); border: 1px solid var(--border);
+      border-radius: 8px; padding: 8px 10px;
+    }
+    .stat-label { font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+    .stat-val { font-family: var(--font-mono); font-size: 1.04rem; font-weight: 600; margin-top: 2px; }
+
+    .ctrl-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
+    .step-btn { flex: 1; min-width: 90px; font-weight: 600; }
+    .hold-btn { flex: 1; min-width: 90px; background: #1e293b; border-color: #475569; }
+    .range-bar {
+      display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;
+      padding-top: 10px; border-top: 1px solid var(--border);
+      font-family: var(--font-mono); font-size: 0.76rem; color: var(--text-sec);
+    }
+
+    .dpad {
+      display: grid; grid-template-columns: repeat(3, 72px); grid-template-rows: repeat(3, 46px);
+      gap: 8px; justify-content: center; margin: 10px 0;
+    }
+    .log {
+      background: var(--surface-inset); border: 1px solid var(--border);
+      border-radius: 10px; padding: 10px 12px; height: 210px; overflow-y: auto;
+      font-family: var(--font-mono); font-size: 0.75rem; line-height: 1.5;
+    }
+    .log-row { display: flex; gap: 8px; padding: 2px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.03); }
+    .log-row.out .tag { color: var(--accent); font-weight: 600; }
+    .log-row.in .tag { color: var(--green); font-weight: 600; }
+    .log-row.err .tag { color: var(--red); font-weight: 600; }
+    .hint { font-size: 0.76rem; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <nav class="topbar">
+    <div class="brand">
+      <div class="brand-mark">G1</div>
+      <div>
+        <div class="brand-title">G1 Forklift — Motor Inspection Lab</div>
+        <div class="brand-sub">Standalone 4-Motor Test Bench (A Lift · B/C Drive · D Gripper) · Spacebar = E-STOP</div>
+      </div>
+    </div>
+    <div class="nav-tabs">
+      <a class="nav-tab active" href="/">Motor Lab</a>
+      <a class="nav-tab" href="/sequences">Sequences</a>
+    </div>
+    <div class="topbar-right">
+      <div class="pill"><span id="connDot" class="led"></span><span id="connText">Waiting for EV3 (port 50009)…</span></div>
+      <button class="ghost" id="btnPing">Ping</button>
+      <button class="ghost" id="btnBeep">Beep</button>
+      <button class="amber" id="btnReleaseAll" title="Set all 4 motors to coast so you can move mechanisms by hand">Release All (Coast)</button>
+      <button class="danger" id="btnEStop">■ E-STOP (Space)</button>
+    </div>
+  </nav>
+
+  <main class="container">
+    <div class="motors-grid" id="motorsGrid"></div>
+
+    <div class="bottom-grid">
+      <section class="card">
+        <div class="card-head">
+          <div>
+            <div class="motor-name">Synchronized Drive Test (B + C)</div>
+            <div class="motor-note">Hold to roll both drive wheels together · Release = Brake</div>
+          </div>
+          <span class="hint">Speed: <strong id="driveSpdVal">20</strong>%</span>
+        </div>
+        <input id="driveSpd" type="range" min="10" max="50" value="20" style="width:100%; margin-bottom:8px;" />
+        <div style="background:var(--surface-inset); border:1px solid var(--border); border-radius:10px; padding:10px 12px; margin-bottom:10px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:4px;">
+            <span class="hint" style="color:var(--text); font-weight:600;">Straight Trim (B / C Ratio)</span>
+            <span class="hint" style="font-family:var(--font-mono);" id="trimReadout">Trim -1.5% · B: 98.5% · C: 100.0%</span>
+          </div>
+          <div style="display:flex; align-items:center; gap:8px;">
+            <input id="trimSlider" type="range" min="-25" max="25" step="0.1" value="-1.5" style="flex:1;" />
+            <input id="trimNum" type="number" min="-25" max="25" step="0.1" value="-1.5" style="width:72px; font-family:var(--font-mono);" title="Exact decimal trim (%)" />
+          </div>
+          <div style="display:flex; justify-content:space-between; font-size:0.7rem; color:var(--muted); margin-bottom:8px;">
+            <span>← Steer Left (fixes right drift)</span>
+            <span>0</span>
+            <span>Steer Right (fixes left drift) →</span>
+          </div>
+          <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+            <label class="hint" style="display:inline-flex; align-items:center; gap:5px; cursor:pointer;">
+              <input type="checkbox" id="chkEncSync" checked /> Encoder Sync
+            </label>
+            <label class="hint" style="display:inline-flex; align-items:center; gap:5px; cursor:pointer;">
+              <input type="checkbox" id="chkSoftStart" checked /> Soft Start
+            </label>
+            <button class="primary" id="btnTestStraight" style="margin-left:auto; padding:5px 10px; font-size:0.78rem;">Test Forward 1.5s</button>
+          </div>
+        </div>
+        <div class="dpad">
+          <div></div>
+          <button data-drive="F">▲ Fwd</button>
+          <div></div>
+          <button data-drive="L">◀ Left</button>
+          <button class="danger" id="btnDriveStop">■</button>
+          <button data-drive="R">Right ▶</button>
+          <div></div>
+          <button data-drive="B">▼ Back</button>
+          <div></div>
+        </div>
+        <div id="lastResult" class="hint" style="font-family:var(--font-mono); margin-top:8px; word-break:break-all;"></div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <div>
+            <div class="motor-name">JSON Protocol Inspector</div>
+            <div class="motor-note" id="listenInfo">Bridge listening on 192.168.0.2:50009</div>
+          </div>
+          <button class="primary" id="btnSendRaw" style="padding:5px 12px;">Send JSON</button>
+        </div>
+        <textarea id="rawJson" rows="2" style="width:100%; font-family:var(--font-mono); margin-bottom:8px;">{"type":"get_info"}</textarea>
+        <div class="log" id="msgLog"></div>
+      </section>
+    </div>
+  </main>
+
+  <script>
+    const MOTOR_CONFIGS = [
+      { port: "A", title: "Lift Carriage", type: "MediumMotor", note: "Crank-link (~77.6° travel) · Not self-locking — Hold recommended", defaultSpeed: 15, defaultStep: 10, defaultStop: "hold", mech: true },
+      { port: "D", title: "Gripper Jaws", type: "MediumMotor", note: "Dual 24T gears · Use low speed & stall protection", defaultSpeed: 15, defaultStep: 15, defaultStop: "hold", mech: true },
+      { port: "B", title: "Left Drive Wheel", type: "LargeMotor", note: "56 mm drive wheel (left side)", defaultSpeed: 25, defaultStep: 45, defaultStop: "brake", mech: false },
+      { port: "C", title: "Right Drive Wheel", type: "LargeMotor", note: "56 mm drive wheel (right side)", defaultSpeed: 25, defaultStep: 45, defaultStop: "brake", mech: false },
+    ];
+
+    const lastResult = document.getElementById("lastResult");
+    const motorsGrid = document.getElementById("motorsGrid");
+    const latestPos = { A: 0, B: 0, C: 0, D: 0 };
+    const bookmarks = { A: { min: null, max: null }, B: { min: null, max: null }, C: { min: null, max: null }, D: { min: null, max: null } };
+
+    async function postJson(url, body = {}) {
+      const r = await fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const data = await r.json();
+      lastResult.textContent = JSON.stringify(data);
+      return data;
+    }
+
+    function buildMotorCards() {
+      motorsGrid.innerHTML = MOTOR_CONFIGS.map(cfg => `
+        <section class="card" id="card-${cfg.port}">
+          <div class="card-head">
+            <div>
+              <div class="port-badge">
+                <span class="port-tag${cfg.mech ? " mech" : ""}">PORT ${cfg.port}</span>
+                <span class="motor-name">${cfg.title}</span>
+              </div>
+              <div class="motor-note">${cfg.type} · ${cfg.note}</div>
+            </div>
+            <span class="pill" style="padding:3px 9px; font-size:0.74rem;" id="status-${cfg.port}">offline</span>
+          </div>
+
+          <div class="readout-row">
+            <div class="stat"><div class="stat-label">Position (deg)</div><div class="stat-val" id="pos-${cfg.port}">0</div></div>
+            <div class="stat"><div class="stat-label">Speed (deg/s)</div><div class="stat-val" id="spd-${cfg.port}">0</div></div>
+            <div class="stat"><div class="stat-label">Stall</div><div class="stat-val" id="stall-${cfg.port}">no</div></div>
+          </div>
+
+          <div class="ctrl-row">
+            <label class="hint" style="min-width:80px;">Speed: <strong id="spdLbl-${cfg.port}">${cfg.defaultSpeed}</strong>%</label>
+            <input type="range" id="spdSlider-${cfg.port}" min="5" max="60" value="${cfg.defaultSpeed}" style="flex:1;" />
+            <select id="stepSel-${cfg.port}" title="Jog step degrees">
+              ${[5, 10, 15, 20, 45, 90, 180].map(d => `<option value="${d}"${d === cfg.defaultStep ? " selected" : ""}>Step ${d}°</option>`).join("")}
+            </select>
+            <select id="stopSel-${cfg.port}" title="Motor stop action">
+              <option value="hold"${cfg.defaultStop === "hold" ? " selected" : ""}>Hold</option>
+              <option value="brake"${cfg.defaultStop === "brake" ? " selected" : ""}>Brake</option>
+              <option value="coast">Coast</option>
+            </select>
+          </div>
+
+          <div class="ctrl-row">
+            <button class="primary step-btn" data-jog="${cfg.port}" data-sign="-1">◀ Step -</button>
+            <button class="primary step-btn" data-jog="${cfg.port}" data-sign="1">Step + ▶</button>
+            <button class="hold-btn" data-hold="${cfg.port}" data-sign="-1">Hold -</button>
+            <button class="hold-btn" data-hold="${cfg.port}" data-sign="1">Hold +</button>
+          </div>
+
+          <div class="ctrl-row" style="margin-bottom:8px;">
+            <button class="ghost" data-stop-port="${cfg.port}">Stop ${cfg.port}</button>
+            <button class="amber" data-release="${cfg.port}">Free (Coast)</button>
+            <button class="ghost" data-zero="${cfg.port}">Zero</button>
+            <label class="hint" style="margin-left:auto; display:inline-flex; align-items:center; gap:5px; cursor:pointer;">
+              <input type="checkbox" id="stallChk-${cfg.port}" checked /> Stall Cutoff
+            </label>
+          </div>
+
+          <div class="range-bar">
+            <span id="rangeTxt-${cfg.port}">Range: Min — | Max — | Span —</span>
+            <span style="display:flex; gap:6px;">
+              <button class="ghost" style="padding:3px 8px; font-size:0.74rem;" data-mark-min="${cfg.port}">Mark Min</button>
+              <button class="ghost" style="padding:3px 8px; font-size:0.74rem;" data-mark-max="${cfg.port}">Mark Max</button>
+            </span>
+          </div>
+        </section>
+      `).join("");
+
+      MOTOR_CONFIGS.forEach(cfg => {
+        const s = document.getElementById(`spdSlider-${cfg.port}`);
+        const l = document.getElementById(`spdLbl-${cfg.port}`);
+        s.addEventListener("input", () => l.textContent = s.value);
+      });
+    }
+    buildMotorCards();
+
+    function updateRangeText(port) {
+      const b = bookmarks[port];
+      const span = (b.min !== null && b.max !== null) ? `${b.max - b.min}°` : "—";
+      document.getElementById(`rangeTxt-${port}`).textContent =
+        `Range: Min ${b.min ?? "—"}° | Max ${b.max ?? "—"}° | Span ${span}`;
+    }
+
+    // Discrete step jog buttons
+    document.querySelectorAll("[data-jog]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const port = btn.dataset.jog;
+        const sign = Number(btn.dataset.sign);
+        const degrees = sign * Number(document.getElementById(`stepSel-${port}`).value);
+        const speed = Number(document.getElementById(`spdSlider-${port}`).value);
+        const stop_action = document.getElementById(`stopSel-${port}`).value;
+        const stall_protect = document.getElementById(`stallChk-${port}`).checked;
+        postJson("/api/motor/jog", { port, degrees, speed, stop_action, stall_protect });
+      });
+    });
+
+    // Hold-to-run buttons
+    let holdTimer = null;
+    let holdPort = null;
+
+    function stopHoldMotor() {
+      if (!holdPort) return;
+      const p = holdPort;
+      holdPort = null;
+      clearInterval(holdTimer);
+      holdTimer = null;
+      const stop_action = document.getElementById(`stopSel-${p}`).value;
+      postJson("/api/stop", { port: p, stop_action }).catch(() => {});
+    }
+
+    document.querySelectorAll("[data-hold]").forEach(btn => {
+      const port = btn.dataset.hold;
+      const sign = Number(btn.dataset.sign);
+      btn.addEventListener("pointerdown", e => {
+        e.preventDefault();
+        holdPort = port;
+        const send = () => {
+          if (holdPort !== port) return;
+          const speed = sign * Number(document.getElementById(`spdSlider-${port}`).value);
+          const stop_action = document.getElementById(`stopSel-${port}`).value;
+          const stall_protect = document.getElementById(`stallChk-${port}`).checked;
+          fetch("/api/motor/run", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ port, speed, timeout: 0.35, stop_action, stall_protect }),
+          }).catch(() => {});
+        };
+        send();
+        clearInterval(holdTimer);
+        holdTimer = setInterval(send, 120);
+      });
+      btn.addEventListener("pointerup", stopHoldMotor);
+      btn.addEventListener("pointerleave", stopHoldMotor);
+      btn.addEventListener("pointercancel", stopHoldMotor);
+    });
+
+    document.querySelectorAll("[data-stop-port]").forEach(b => b.addEventListener("click", () => {
+      const port = b.dataset.stopPort;
+      postJson("/api/stop", { port, stop_action: document.getElementById(`stopSel-${port}`).value });
+    }));
+    document.querySelectorAll("[data-release]").forEach(b => b.addEventListener("click", () => postJson("/api/motor/release", { port: b.dataset.release })));
+    document.querySelectorAll("[data-zero]").forEach(b => b.addEventListener("click", () => postJson("/api/motor/reset", { port: b.dataset.zero })));
+    document.querySelectorAll("[data-mark-min]").forEach(b => b.addEventListener("click", () => {
+      const p = b.dataset.markMin; bookmarks[p].min = latestPos[p]; updateRangeText(p);
+    }));
+    document.querySelectorAll("[data-mark-max]").forEach(b => b.addEventListener("click", () => {
+      const p = b.dataset.markMax; bookmarks[p].max = latestPos[p]; updateRangeText(p);
+    }));
+
+    // Synchronized B+C drive pad + Straight Trim / Ratio Tuning
+    const driveSpd = document.getElementById("driveSpd");
+    const driveSpdVal = document.getElementById("driveSpdVal");
+    driveSpd.addEventListener("input", () => driveSpdVal.textContent = driveSpd.value);
+
+    const trimSlider = document.getElementById("trimSlider");
+    const trimNum = document.getElementById("trimNum");
+    const trimReadout = document.getElementById("trimReadout");
+    const chkEncSync = document.getElementById("chkEncSync");
+    const chkSoftStart = document.getElementById("chkSoftStart");
+    let trimSyncedToEv3 = false;
+
+    function trimToRatios(trimVal) {
+      // Negative trim -> slow Left (B) to steer left (fix right drift)
+      // Positive trim -> slow Right (C) to steer right (fix left drift)
+      const left_ratio = trimVal < 0 ? Number((1 + trimVal / 100).toFixed(4)) : 1.0;
+      const right_ratio = trimVal > 0 ? Number((1 - trimVal / 100).toFixed(4)) : 1.0;
+      return { left_ratio, right_ratio };
+    }
+
+    function updateTrimReadout() {
+      const tv = Number(trimSlider.value);
+      trimNum.value = tv.toFixed(1);
+      const { left_ratio, right_ratio } = trimToRatios(tv);
+      trimReadout.textContent = `Trim ${tv > 0 ? "+" : ""}${tv.toFixed(1)}% · B: ${(left_ratio * 100).toFixed(1)}% · C: ${(right_ratio * 100).toFixed(1)}%`;
+    }
+
+    function loadTrimSettings() {
+      try {
+        const s = JSON.parse(localStorage.getItem("g1_drive_trim") || "{}");
+        if (s.trim !== undefined) trimSlider.value = s.trim;
+        if (s.encoder_sync !== undefined) chkEncSync.checked = Boolean(s.encoder_sync);
+        if (s.soft_start !== undefined) chkSoftStart.checked = Boolean(s.soft_start);
+      } catch (_) {}
+      updateTrimReadout();
+    }
+
+    async function pushDriveConfig() {
+      const tv = Number(trimSlider.value);
+      const { left_ratio, right_ratio } = trimToRatios(tv);
+      const payload = {
+        left_ratio,
+        right_ratio,
+        encoder_sync: chkEncSync.checked,
+        soft_start: chkSoftStart.checked,
+      };
+      localStorage.setItem("g1_drive_trim", JSON.stringify({
+        trim: tv,
+        encoder_sync: chkEncSync.checked,
+        soft_start: chkSoftStart.checked,
+      }));
+      updateTrimReadout();
+      try { await postJson("/api/drive_config", payload); trimSyncedToEv3 = true; } catch (_) {}
+    }
+
+    loadTrimSettings();
+    trimSlider.addEventListener("input", updateTrimReadout);
+    trimSlider.addEventListener("change", pushDriveConfig);
+    trimNum.addEventListener("change", () => {
+      const clamped = Math.max(-25, Math.min(25, Number(trimNum.value) || 0));
+      trimSlider.value = clamped;
+      pushDriveConfig();
+    });
+    chkEncSync.addEventListener("change", pushDriveConfig);
+    chkSoftStart.addEventListener("change", pushDriveConfig);
+    document.getElementById("btnTestStraight").addEventListener("click", async () => {
+      await pushDriveConfig();
+      await postJson("/api/drive_action", { action: "forward", speed: Number(driveSpd.value), duration: 1.5 });
+    });
+
+    let driveTimer = null;
+    let driveDir = null;
+    function stopDrivePad() {
+      if (!driveDir) return;
+      driveDir = null;
+      clearInterval(driveTimer);
+      driveTimer = null;
+      postJson("/api/stop", { port: "B", stop_action: "brake" }).catch(() => {});
+      postJson("/api/stop", { port: "C", stop_action: "brake" }).catch(() => {});
+    }
+    document.querySelectorAll("[data-drive]").forEach(btn => {
+      const dir = btn.dataset.drive;
+      btn.addEventListener("pointerdown", e => {
+        e.preventDefault();
+        driveDir = dir;
+        const send = () => {
+          if (driveDir !== dir) return;
+          const s = Number(driveSpd.value);
+          let left = 0, right = 0;
+          if (dir === "F") { left = s; right = s; }
+          else if (dir === "B") { left = -s; right = -s; }
+          else if (dir === "L") { left = -s; right = s; }
+          else if (dir === "R") { left = s; right = -s; }
+          fetch("/api/drive", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ left, right, timeout: 0.35 }),
+          }).catch(() => {});
+        };
+        send();
+        clearInterval(driveTimer);
+        driveTimer = setInterval(send, 120);
+      });
+      btn.addEventListener("pointerup", stopDrivePad);
+      btn.addEventListener("pointerleave", stopDrivePad);
+      btn.addEventListener("pointercancel", stopDrivePad);
+    });
+
+    async function emergencyStop() {
+      holdPort = null; driveDir = null;
+      clearInterval(holdTimer); clearInterval(driveTimer);
+      await postJson("/api/stop", { port: "all", stop_action: "brake" });
+    }
+    document.getElementById("btnEStop").addEventListener("click", emergencyStop);
+    document.getElementById("btnDriveStop").addEventListener("click", emergencyStop);
+    document.getElementById("btnReleaseAll").addEventListener("click", () => postJson("/api/motor/release", { port: "all" }));
+    document.getElementById("btnPing").addEventListener("click", () => postJson("/api/ping"));
+    document.getElementById("btnBeep").addEventListener("click", () => postJson("/api/beep"));
+    document.getElementById("btnSendRaw").addEventListener("click", () => {
+      try { postJson("/api/raw", JSON.parse(document.getElementById("rawJson").value)); }
+      catch (err) { lastResult.textContent = "Invalid JSON: " + err.message; }
+    });
+
+    window.addEventListener("keydown", e => {
+      if (e.code === "Space" && !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) {
+        e.preventDefault();
+        emergencyStop();
+      }
+    });
+
+    async function pollStatus() {
+      try {
+        const data = await fetch("/api/status").then(r => r.json());
+        const st = data.status;
+        document.getElementById("connDot").className = "led" + (st.connected ? " ok" : "");
+        document.getElementById("connText").textContent = st.connected ? `Connected (${st.peer})` : `Waiting for EV3 (${st.listen})…`;
+        if (st.connected && !trimSyncedToEv3) { pushDriveConfig(); }
+        if (!st.connected) { trimSyncedToEv3 = false; }
+        document.getElementById("listenInfo").textContent = `TCP Bridge listening on ${st.listen}`;
+
+        const motors = st.motors || {};
+        for (const port of ["A", "B", "C", "D"]) {
+          const m = motors[port] || {};
+          latestPos[port] = m.pos ?? 0;
+          document.getElementById(`pos-${port}`).textContent = m.pos ?? 0;
+          document.getElementById(`spd-${port}`).textContent = m.speed ?? 0;
+          document.getElementById(`stall-${port}`).textContent = m.stalled ? "STALLED" : "no";
+          document.getElementById(`card-${port}`).classList.toggle("stalled", Boolean(m.stalled));
+          const pill = document.getElementById(`status-${port}`);
+          pill.textContent = m.connected ? (m.stalled ? "STALLED" : "ready") : "unplugged";
+          pill.style.color = m.connected ? (m.stalled ? "#fca5a5" : "#34d399") : "#64748b";
+        }
+
+        const logEl = document.getElementById("msgLog");
+        logEl.innerHTML = (data.messages || []).map(item => {
+          const tag = item.dir === "out" ? "TX→" : (item.dir === "in" ? "RX←" : "ERR");
+          return `<div class="log-row ${item.dir}"><span class="tag">${tag}</span><span>${JSON.stringify(item.msg)}</span></div>`;
+        }).join("");
+        logEl.scrollTop = logEl.scrollHeight;
+      } catch (_) {}
+    }
+    setInterval(pollStatus, 250);
+    pollStatus();
+  </script>
+</body>
+</html>
