@@ -58,6 +58,12 @@ class ForkliftBridge:
             p: {"port": f"out{p}", "connected": False, "pos": 0, "speed": 0, "stalled": False}
             for p in VALID_PORTS
         }
+        self._motor_map: dict[str, str] = {"A": "outA", "B": "outB", "C": "outC", "D": "outD"}
+        self._sensors: dict[str, Any] = {
+            "color": {"port": "in1", "connected": False, "color_id": 0, "color_name": "Offline"},
+            "gyro": {"port": "in2", "connected": False, "angle": 0, "raw_angle": 0, "rate": 0},
+            "nxtcam": {"port": "in3", "connected": False, "count": 0, "blobs": [], "error": None},
+        }
         self._drive_config: dict[str, Any] = {
             "left_ratio": 1.0,
             "right_ratio": 1.0,
@@ -124,6 +130,8 @@ class ForkliftBridge:
                 "state": self._state,
                 "hello": self._hello,
                 "motors": {k: dict(v) for k, v in self._motors.items()},
+                "motor_map": dict(self._motor_map),
+                "sensors": json.loads(json.dumps(self._sensors)),
                 "drive_config": dict(self._drive_config),
                 "updated_at": self._updated_at,
             }
@@ -217,6 +225,11 @@ class ForkliftBridge:
         with self._lock:
             if "motors" in msg and isinstance(msg["motors"], dict):
                 self._motors = msg["motors"]
+                self._updated_at = round(time.time(), 3)
+            if "motor_map" in msg and isinstance(msg["motor_map"], dict):
+                self._motor_map = dict(msg["motor_map"])
+            if "sensors" in msg and isinstance(msg["sensors"], dict):
+                self._sensors = msg["sensors"]
                 self._updated_at = round(time.time(), 3)
             if "drive_config" in msg and isinstance(msg["drive_config"], dict):
                 self._drive_config = dict(msg["drive_config"])
@@ -457,6 +470,27 @@ class ForkliftBridge:
     def reset_encoders(self, port: str = "all") -> dict[str, Any]:
         return self.send_request({"type": "reset_encoders", "port": port})
 
+    def set_motor_map(
+        self,
+        swap_drive: bool = False,
+        swap_mech: bool = False,
+        explicit_map: dict[str, str] | None = None,
+    ) -> dict[str, Any]:
+        msg: dict[str, Any] = {
+            "type": "set_motor_map",
+            "swap_drive": bool(swap_drive),
+            "swap_mech": bool(swap_mech),
+        }
+        if explicit_map is not None:
+            msg["map"] = dict(explicit_map)
+        return self.send_request(msg)
+
+    def reset_gyro(self, hard: bool = False) -> dict[str, Any]:
+        return self.send_request({"type": "reset_gyro", "hard": bool(hard)})
+
+    def nxtcam_cmd(self, command: str) -> dict[str, Any]:
+        return self.send_request({"type": "nxtcam_cmd", "command": str(command).strip().lower()})
+
     def drive(self, left: float, right: float, timeout: float = 0.35) -> None:
         self.send_fire_and_forget({"type": "drive", "left": float(left), "right": float(right), "timeout": float(timeout)})
 
@@ -545,6 +579,10 @@ def create_app(bridge: ForkliftBridge) -> Flask:
     @app.get("/")
     def index():
         return render_template("forklift.html")
+
+    @app.get("/drive")
+    def drive_page():
+        return render_template("drive.html")
 
     @app.get("/sequences")
     def sequences_page():
@@ -663,6 +701,34 @@ def create_app(bridge: ForkliftBridge) -> Flask:
         data = request.get_json(silent=True) or {}
         try:
             return jsonify(bridge.reset_encoders(str(data.get("port", "all"))))
+        except Exception as err:
+            return handle_err(err)
+
+    @app.post("/api/motor/map")
+    def api_motor_map():
+        data = request.get_json(silent=True) or {}
+        try:
+            return jsonify(bridge.set_motor_map(
+                swap_drive=bool(data.get("swap_drive", False)),
+                swap_mech=bool(data.get("swap_mech", False)),
+                explicit_map=data.get("map"),
+            ))
+        except Exception as err:
+            return handle_err(err)
+
+    @app.post("/api/gyro/reset")
+    def api_gyro_reset():
+        data = request.get_json(silent=True) or {}
+        try:
+            return jsonify(bridge.reset_gyro(hard=bool(data.get("hard", False))))
+        except Exception as err:
+            return handle_err(err)
+
+    @app.post("/api/nxtcam/cmd")
+    def api_nxtcam_cmd():
+        data = request.get_json(silent=True) or {}
+        try:
+            return jsonify(bridge.nxtcam_cmd(str(data.get("command", ""))))
         except Exception as err:
             return handle_err(err)
 

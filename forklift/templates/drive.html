@@ -1,0 +1,1320 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>G1 Forklift — Manual Drive</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #080b12;
+      --surface: #141a29;
+      --surface-hover: #1c2438;
+      --surface-inset: #0a0e17;
+      --border: rgba(148, 163, 184, 0.14);
+      --border-strong: rgba(148, 163, 184, 0.28);
+      --text: #f1f5f9;
+      --text-sec: #94a3b8;
+      --muted: #64748b;
+      --accent: #38bdf8;
+      --accent-glow: rgba(56, 189, 248, 0.35);
+      --green: #10b981;
+      --red: #ef4444;
+      --amber: #f59e0b;
+      --amber-glow: rgba(245, 158, 11, 0.35);
+      --purple: #a78bfa;
+      --font-sans: "Inter", system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      --font-mono: "JetBrains Mono", ui-monospace, Consolas, monospace;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      min-height: 100vh;
+      background:
+        radial-gradient(1000px 520px at 14% -8%, rgba(56, 189, 248, 0.10), transparent 60%),
+        radial-gradient(900px 460px at 88% -10%, rgba(245, 158, 11, 0.09), transparent 55%),
+        var(--bg);
+      color: var(--text);
+      font-family: var(--font-sans);
+    }
+
+    .topbar {
+      position: sticky; top: 0; z-index: 30;
+      display: flex; align-items: center; justify-content: space-between;
+      flex-wrap: wrap; gap: 12px; padding: 12px 24px;
+      background: rgba(15, 20, 32, 0.88); backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+    }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand-mark {
+      width: 34px; height: 34px; border-radius: 10px;
+      background: linear-gradient(135deg, #f59e0b, #ea580c);
+      display: grid; place-items: center; font-weight: 800; color: #fff; font-size: 0.9rem;
+      box-shadow: 0 4px 14px rgba(245, 158, 11, 0.35);
+    }
+    .brand-title { font-size: 1rem; font-weight: 700; }
+    .brand-sub { font-size: 0.74rem; color: var(--text-sec); }
+    .nav-tabs {
+      display: inline-flex; align-items: center; gap: 4px; padding: 4px;
+      background: var(--surface-inset); border: 1px solid var(--border); border-radius: 10px;
+    }
+    .nav-tab {
+      padding: 6px 13px; border-radius: 7px; font-size: 0.82rem; font-weight: 500;
+      color: var(--text-sec); text-decoration: none;
+    }
+    .nav-tab:hover { color: var(--text); background: rgba(255, 255, 255, 0.04); }
+    .nav-tab.active { color: var(--text); background: var(--surface); border: 1px solid var(--border); }
+    .topbar-right { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .pill {
+      display: inline-flex; align-items: center; gap: 8px;
+      padding: 6px 12px; border-radius: 999px;
+      background: var(--surface); border: 1px solid var(--border);
+      font-size: 0.8rem; font-weight: 500;
+    }
+    .led { width: 9px; height: 9px; border-radius: 50%; background: var(--red); }
+    .led.ok { background: var(--green); box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.22); }
+
+    button {
+      font-family: var(--font-sans); font-size: 0.83rem; font-weight: 500;
+      color: var(--text); background: var(--surface);
+      border: 1px solid var(--border-strong); border-radius: 8px;
+      padding: 7px 12px; cursor: pointer; user-select: none;
+      touch-action: none;
+      transition: background 0.12s, border-color 0.12s, transform 0.07s, box-shadow 0.12s;
+    }
+    button:hover:not(:disabled) { background: var(--surface-hover); border-color: rgba(148, 163, 184, 0.44); }
+    button:active:not(:disabled) { transform: translateY(1px); }
+    button.primary { background: linear-gradient(180deg, #0ea5e9, #0284c7); border-color: rgba(56, 189, 248, 0.55); color: #fff; font-weight: 600; }
+    button.danger { background: linear-gradient(180deg, #ef4444, #dc2626); border-color: rgba(248, 113, 113, 0.55); color: #fff; font-weight: 700; }
+    button.amber { background: rgba(245, 158, 11, 0.14); border-color: rgba(245, 158, 11, 0.45); color: #fcd34d; }
+    button.ghost { background: transparent; border-color: var(--border); color: var(--text-sec); }
+
+    input[type="range"] { accent-color: var(--accent); cursor: pointer; }
+
+    .container { max-width: 1360px; margin: 0 auto; padding: 20px 24px 36px; }
+
+    /* Main 3-column cockpit layout */
+    .cockpit {
+      display: grid;
+      grid-template-columns: minmax(300px, 1.15fr) minmax(260px, 0.85fr) minmax(300px, 1.15fr);
+      gap: 18px;
+      align-items: stretch;
+    }
+    @media (max-width: 1080px) {
+      .cockpit { grid-template-columns: 1fr; }
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 18px 20px;
+      box-shadow: 0 6px 24px rgba(0, 0, 0, 0.28);
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .card-head {
+      display: flex; justify-content: space-between; align-items: center; gap: 10px;
+    }
+    .card-title {
+      font-size: 0.9rem; font-weight: 700; letter-spacing: 0.04em;
+      text-transform: uppercase; color: var(--text);
+      display: flex; align-items: center; gap: 8px;
+    }
+    .port-chip {
+      font-family: var(--font-mono); font-size: 0.72rem; font-weight: 700;
+      padding: 2px 7px; border-radius: 6px;
+      background: rgba(56, 189, 248, 0.14); color: var(--accent);
+      border: 1px solid rgba(56, 189, 248, 0.32);
+    }
+    .port-chip.mech {
+      background: rgba(245, 158, 11, 0.14); color: #fbbf24;
+      border-color: rgba(245, 158, 11, 0.35);
+    }
+    .hint { font-size: 0.76rem; color: var(--muted); }
+
+    /* Gamepad 3x3 Drive Grid */
+    .gamepad-wrap {
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      flex: 1; padding: 6px 0;
+    }
+    .drive-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 92px);
+      grid-template-rows: repeat(3, 82px);
+      gap: 10px;
+    }
+    @media (max-width: 420px) {
+      .drive-grid {
+        grid-template-columns: repeat(3, 76px);
+        grid-template-rows: repeat(3, 70px);
+      }
+    }
+    .pad-btn {
+      position: relative;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+      border-radius: 14px;
+      background: linear-gradient(180deg, #1b2438, #121827);
+      border: 1.5px solid var(--border-strong);
+      box-shadow: 0 4px 0 #090d16, inset 0 1px 0 rgba(255,255,255,0.06);
+      padding: 6px;
+    }
+    .pad-btn.diag {
+      background: linear-gradient(180deg, #141c2d, #0f1522);
+      border-color: var(--border);
+      opacity: 0.82;
+    }
+    .pad-btn.diag:hover { opacity: 1; }
+    .pad-btn .arrow { font-size: 1.6rem; line-height: 1; }
+    .pad-btn.diag .arrow { font-size: 1.15rem; color: var(--text-sec); }
+    .pad-btn .lbl { font-size: 0.7rem; font-weight: 600; color: var(--text-sec); }
+    .pad-btn .kbd-badge {
+      position: absolute; top: 6px; right: 7px;
+      font-family: var(--font-mono); font-size: 0.64rem; font-weight: 600;
+      color: var(--muted); background: rgba(8, 11, 18, 0.7);
+      padding: 1px 5px; border-radius: 4px; border: 1px solid var(--border);
+    }
+    .pad-btn.pressed {
+      background: linear-gradient(180deg, #0ea5e9, #0284c7);
+      border-color: #7dd3fc;
+      color: #fff;
+      transform: translateY(3px);
+      box-shadow: 0 1px 0 #075985, 0 0 22px var(--accent-glow);
+    }
+    .pad-btn.pressed .lbl, .pad-btn.pressed .arrow { color: #fff; }
+    .pad-btn.pressed .kbd-badge { color: #fff; border-color: rgba(255,255,255,0.4); background: rgba(0,0,0,0.28); }
+    .pad-btn.stop-center {
+      background: linear-gradient(180deg, #7f1d1d, #5c1414);
+      border-color: rgba(248, 113, 113, 0.5);
+    }
+    .pad-btn.stop-center:hover { background: linear-gradient(180deg, #b91c1c, #991b1b); }
+    .pad-btn.stop-center.pressed {
+      background: linear-gradient(180deg, #ef4444, #dc2626);
+      box-shadow: 0 1px 0 #7f1d1d, 0 0 22px rgba(239, 68, 68, 0.5);
+    }
+
+    /* Speed Gear selector */
+    .gear-row {
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px;
+    }
+    .gear-btn {
+      display: flex; flex-direction: column; align-items: center; gap: 2px;
+      padding: 8px 6px; border-radius: 10px;
+      background: var(--surface-inset); border: 1px solid var(--border);
+      font-size: 0.78rem;
+    }
+    .gear-btn .g-val { font-family: var(--font-mono); font-size: 0.72rem; color: var(--muted); }
+    .gear-btn.active {
+      background: rgba(56, 189, 248, 0.14);
+      border-color: var(--accent);
+      color: #fff;
+      box-shadow: 0 0 12px rgba(56, 189, 248, 0.18);
+    }
+    .gear-btn.active .g-val { color: var(--accent); }
+
+    .slider-box {
+      background: var(--surface-inset); border: 1px solid var(--border);
+      border-radius: 10px; padding: 10px 12px;
+      display: flex; flex-direction: column; gap: 6px;
+    }
+    .slider-head {
+      display: flex; justify-content: space-between; align-items: center;
+      font-size: 0.78rem; color: var(--text-sec);
+    }
+    .slider-head strong { font-family: var(--font-mono); color: var(--text); }
+
+    /* Center HUD — Live Forklift Diagram & Telemetry */
+    .hud-stage {
+      background: var(--surface-inset);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px;
+      display: flex; flex-direction: column; align-items: center; gap: 10px;
+      flex: 1;
+      justify-content: space-between;
+    }
+    .hud-svg-wrap {
+      width: 100%; max-width: 240px; height: 170px;
+      display: grid; place-items: center;
+    }
+    .live-badge {
+      font-family: var(--font-mono); font-size: 0.76rem; font-weight: 600;
+      padding: 4px 12px; border-radius: 999px;
+      background: rgba(148, 163, 184, 0.10); color: var(--text-sec);
+      border: 1px solid var(--border);
+      text-align: center;
+    }
+    .live-badge.active {
+      background: rgba(56, 189, 248, 0.16); color: var(--accent);
+      border-color: rgba(56, 189, 248, 0.4);
+    }
+    .live-badge.stalled {
+      background: rgba(245, 158, 11, 0.18); color: #fcd34d;
+      border-color: rgba(245, 158, 11, 0.5);
+    }
+
+    .enc-grid {
+      width: 100%;
+      display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px;
+    }
+    .enc-tile {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 10px; padding: 8px 10px;
+      display: flex; justify-content: space-between; align-items: center;
+    }
+    .enc-tile.stalled { border-color: rgba(245, 158, 11, 0.65); }
+    .enc-tile .k { font-size: 0.72rem; color: var(--text-sec); font-weight: 600; }
+    .enc-tile .v { font-family: var(--font-mono); font-size: 0.92rem; font-weight: 700; }
+    .enc-tile .sub { font-family: var(--font-mono); font-size: 0.66rem; color: var(--muted); }
+
+    /* Right Panel — Lift & Gripper Arcade Controls */
+    .mech-section {
+      background: var(--surface-inset);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px 14px;
+      display: flex; flex-direction: column; gap: 10px;
+    }
+    .mech-head {
+      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+    }
+    .mech-title { font-weight: 700; font-size: 0.88rem; display: flex; align-items: center; gap: 8px; }
+    .mech-btn-pair {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 10px;
+    }
+    .mech-btn {
+      position: relative;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+      padding: 16px 10px;
+      border-radius: 12px;
+      background: linear-gradient(180deg, #1b2438, #121827);
+      border: 1.5px solid var(--border-strong);
+      box-shadow: 0 4px 0 #090d16, inset 0 1px 0 rgba(255,255,255,0.06);
+      font-weight: 600;
+    }
+    .mech-btn .icon { font-size: 1.35rem; line-height: 1; }
+    .mech-btn .lbl { font-size: 0.8rem; }
+    .mech-btn .kbd-badge {
+      position: absolute; top: 6px; right: 7px;
+      font-family: var(--font-mono); font-size: 0.64rem; font-weight: 600;
+      color: var(--muted); background: rgba(8, 11, 18, 0.7);
+      padding: 1px 5px; border-radius: 4px; border: 1px solid var(--border);
+    }
+    .mech-btn.pressed {
+      background: linear-gradient(180deg, #f59e0b, #d97706);
+      border-color: #fde68a;
+      color: #fff;
+      transform: translateY(3px);
+      box-shadow: 0 1px 0 #92400e, 0 0 22px var(--amber-glow);
+    }
+    .mech-btn.pressed .kbd-badge { color: #fff; border-color: rgba(255,255,255,0.45); background: rgba(0,0,0,0.28); }
+
+    .nudge-row {
+      display: flex; gap: 6px; align-items: center; flex-wrap: wrap;
+    }
+    .nudge-row button { padding: 4px 9px; font-size: 0.74rem; }
+    .invert-lbl {
+      margin-left: auto; font-size: 0.74rem; color: var(--text-sec);
+      display: inline-flex; align-items: center; gap: 5px; cursor: pointer;
+    }
+
+    /* Bottom Keyboard Cheat Sheet */
+    .keys-bar {
+      margin-top: 16px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 12px 18px;
+      display: flex; flex-wrap: wrap; gap: 14px 22px; align-items: center; justify-content: center;
+      font-size: 0.79rem; color: var(--text-sec);
+    }
+    .key-group { display: inline-flex; align-items: center; gap: 6px; }
+    kbd {
+      font-family: var(--font-mono); font-size: 0.73rem; font-weight: 600;
+      color: var(--text); background: var(--surface-inset);
+      border: 1px solid var(--border-strong); border-bottom-width: 2px;
+      border-radius: 5px; padding: 2px 6px;
+    }
+
+    /* Live Sensors Panel */
+    .sensors-grid {
+      margin-top: 18px;
+      display: grid;
+      grid-template-columns: minmax(210px, 0.75fr) minmax(230px, 0.85fr) minmax(380px, 1.6fr);
+      gap: 16px;
+    }
+    @media (max-width: 1020px) {
+      .sensors-grid { grid-template-columns: 1fr; }
+    }
+    .color-preview {
+      display: flex; align-items: center; gap: 14px;
+    }
+    .color-orb {
+      width: 48px; height: 48px; border-radius: 12px; flex-shrink: 0;
+      background: #1e293b; border: 2px solid var(--border-strong);
+      box-shadow: inset 0 0 10px rgba(0,0,0,0.35);
+      transition: background 0.15s, box-shadow 0.15s;
+    }
+    .sensor-big {
+      font-family: var(--font-mono); font-size: 1.9rem; font-weight: 700; line-height: 1.1;
+    }
+    .sensor-sub {
+      font-family: var(--font-mono); font-size: 0.76rem; color: var(--text-sec);
+    }
+    .compass-wrap {
+      display: flex; align-items: center; justify-content: space-between; gap: 14px;
+    }
+    .cam-layout {
+      display: grid; grid-template-columns: 280px 1fr; gap: 16px; align-items: start;
+    }
+    @media (max-width: 680px) { .cam-layout { grid-template-columns: 1fr; } }
+    .cam-canvas {
+      width: 280px; height: 190px; border-radius: 10px;
+      background: #060911; border: 1px solid var(--border-strong);
+      display: block;
+    }
+    .blob-list {
+      background: var(--surface-inset); border: 1px solid var(--border);
+      border-radius: 10px; padding: 8px 10px; min-height: 140px; max-height: 190px; overflow-y: auto;
+      font-family: var(--font-mono); font-size: 0.74rem; line-height: 1.55;
+    }
+    .blob-row {
+      display: flex; align-items: center; gap: 8px;
+      padding: 3px 0; border-bottom: 1px solid rgba(255,255,255,0.04);
+    }
+    .blob-swatch {
+      width: 10px; height: 10px; border-radius: 3px; flex-shrink: 0;
+    }
+    .status-tag {
+      font-family: var(--font-mono); font-size: 0.7rem; padding: 2px 8px; border-radius: 999px;
+      background: var(--surface-inset); border: 1px solid var(--border); color: var(--muted);
+    }
+    .status-tag.ok { color: #34d399; border-color: rgba(16,185,129,0.4); }
+    .status-tag.err { color: #fca5a5; border-color: rgba(239,68,68,0.4); }
+  </style>
+</head>
+<body>
+  <nav class="topbar">
+    <div class="brand">
+      <div class="brand-mark">G1</div>
+      <div>
+        <div class="brand-title">G1 Forklift — Manual Drive</div>
+        <div class="brand-sub">Game-Style Keyboard &amp; Mouse Controller · Arrows/WASD Drive · R/F Lift · E/Q Grip · Space = E-STOP</div>
+      </div>
+    </div>
+    <div class="nav-tabs">
+      <a class="nav-tab" href="/">Motor Lab</a>
+      <a class="nav-tab active" href="/drive">Manual Drive</a>
+      <a class="nav-tab" href="/sequences">Sequences</a>
+    </div>
+    <div class="topbar-right">
+      <div class="pill"><span id="connDot" class="led"></span><span id="connText">Waiting for EV3…</span></div>
+      <button class="ghost" id="btnHorn" title="Horn (H)">Horn (H)</button>
+      <button class="amber" id="btnReleaseAll" title="Set all 4 motors to coast">Release All</button>
+      <button class="danger" id="btnEStop">■ E-STOP (Space)</button>
+    </div>
+  </nav>
+
+  <main class="container">
+    <div class="cockpit">
+      <!-- LEFT: DRIVE CONTROLLER -->
+      <section class="card">
+        <div class="card-head">
+          <div class="card-title"><span class="port-chip">B + C</span> Drive Controls</div>
+          <span class="hint" id="driveVectorTxt">L: 0% · R: 0%</span>
+        </div>
+
+        <div class="gamepad-wrap">
+          <div class="drive-grid">
+            <button class="pad-btn diag" data-pad="FL" title="Curve Forward-Left">
+              <span class="arrow">↖</span>
+              <span class="lbl">Curve L</span>
+            </button>
+            <button class="pad-btn" data-pad="F" id="pad-F" title="Forward (Up Arrow or W)">
+              <span class="kbd-badge">↑ W</span>
+              <span class="arrow">▲</span>
+              <span class="lbl">Forward</span>
+            </button>
+            <button class="pad-btn diag" data-pad="FR" title="Curve Forward-Right">
+              <span class="arrow">↗</span>
+              <span class="lbl">Curve R</span>
+            </button>
+
+            <button class="pad-btn" data-pad="L" id="pad-L" title="Spin Left (Left Arrow or A)">
+              <span class="kbd-badge">← A</span>
+              <span class="arrow">◀</span>
+              <span class="lbl">Turn L</span>
+            </button>
+            <button class="pad-btn stop-center" id="pad-STOP" title="Brake Stop (Space)">
+              <span class="arrow">■</span>
+              <span class="lbl">BRAKE</span>
+            </button>
+            <button class="pad-btn" data-pad="R" id="pad-R" title="Spin Right (Right Arrow or D)">
+              <span class="kbd-badge">→ D</span>
+              <span class="arrow">▶</span>
+              <span class="lbl">Turn R</span>
+            </button>
+
+            <button class="pad-btn diag" data-pad="BL" title="Curve Backward-Left">
+              <span class="arrow">↙</span>
+              <span class="lbl">Rev L</span>
+            </button>
+            <button class="pad-btn" data-pad="B" id="pad-B" title="Reverse (Down Arrow or S)">
+              <span class="kbd-badge">↓ S</span>
+              <span class="arrow">▼</span>
+              <span class="lbl">Reverse</span>
+            </button>
+            <button class="pad-btn diag" data-pad="BR" title="Curve Backward-Right">
+              <span class="arrow">↘</span>
+              <span class="lbl">Rev R</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="gear-row">
+          <button class="gear-btn" data-gear="15"><span>1 · Precision</span><span class="g-val">15%</span></button>
+          <button class="gear-btn active" data-gear="25"><span>2 · Normal</span><span class="g-val">25%</span></button>
+          <button class="gear-btn" data-gear="40"><span>3 · Fast</span><span class="g-val">40%</span></button>
+        </div>
+
+        <div class="slider-box">
+          <div class="slider-head">
+            <span>Drive Speed (Hold <kbd>Shift</kbd> for +10% boost)</span>
+            <strong><span id="driveSpdLbl">25</span>%</strong>
+          </div>
+          <input id="driveSpd" type="range" min="10" max="60" value="25" />
+        </div>
+      </section>
+
+      <!-- CENTER: LIVE FORKLIFT HUD & ENCODERS -->
+      <section class="card">
+        <div class="card-head">
+          <div class="card-title">Live Forklift HUD</div>
+          <button class="ghost" id="btnZeroAll" style="padding:4px 9px; font-size:0.74rem;">Zero Encoders</button>
+        </div>
+
+        <div class="hud-stage">
+          <div class="live-badge" id="actionBadge">IDLE — Ready</div>
+
+          <div class="hud-svg-wrap">
+            <svg viewBox="0 0 240 165" width="230" height="160" aria-label="Forklift status visualization">
+              <!-- Ground line -->
+              <line x1="16" y1="146" x2="224" y2="146" stroke="rgba(148,163,184,0.25)" stroke-width="2" stroke-linecap="round" />
+
+              <!-- Chassis body -->
+              <rect x="44" y="88" width="96" height="38" rx="8" fill="#1e293b" stroke="#475569" stroke-width="2" />
+              <!-- Cab / EV3 brick -->
+              <rect x="54" y="50" width="54" height="38" rx="6" fill="#0f172a" stroke="#38bdf8" stroke-width="1.8" />
+              <rect x="64" y="58" width="34" height="16" rx="3" fill="#1e293b" stroke="rgba(56,189,248,0.45)" stroke-width="1" />
+              <text x="81" y="70" text-anchor="middle" fill="#38bdf8" font-family="JetBrains Mono, monospace" font-size="8" font-weight="700">EV3</text>
+
+              <!-- Mast rail -->
+              <rect x="142" y="24" width="10" height="106" rx="3" fill="#334155" stroke="#64748b" stroke-width="1.5" />
+
+              <!-- Movable lift carriage + gripper forks -->
+              <g id="svgCarriage" transform="translate(0, 0)">
+                <rect x="139" y="102" width="18" height="18" rx="3" fill="#f59e0b" />
+                <!-- Upper jaw -->
+                <rect id="svgJawTop" x="157" y="104" width="44" height="5" rx="2" fill="#fbbf24" />
+                <!-- Lower jaw -->
+                <rect id="svgJawBot" x="157" y="113" width="44" height="5" rx="2" fill="#fbbf24" />
+              </g>
+
+              <!-- Rear & Front Wheels -->
+              <g id="svgWheelRear">
+                <circle cx="66" cy="130" r="15" fill="#0f172a" stroke="#94a3b8" stroke-width="3" />
+                <circle cx="66" cy="130" r="5" fill="#38bdf8" />
+              </g>
+              <g id="svgWheelFront">
+                <circle cx="122" cy="130" r="15" fill="#0f172a" stroke="#94a3b8" stroke-width="3" />
+                <circle cx="122" cy="130" r="5" fill="#38bdf8" />
+              </g>
+
+              <!-- Direction arrow overlay -->
+              <text id="svgDirArrow" x="100" y="34" text-anchor="middle" fill="#38bdf8" font-family="Inter, sans-serif" font-size="18" font-weight="800"></text>
+            </svg>
+          </div>
+
+          <div class="enc-grid">
+            <div class="enc-tile" id="tile-A">
+              <div><div class="k" id="lbl-A">Lift (outA)</div><div class="sub" id="spd-A">0°/s</div></div>
+              <div class="v" id="pos-A">0°</div>
+            </div>
+            <div class="enc-tile" id="tile-D">
+              <div><div class="k" id="lbl-D">Grip (outD)</div><div class="sub" id="spd-D">0°/s</div></div>
+              <div class="v" id="pos-D">0°</div>
+            </div>
+            <div class="enc-tile" id="tile-B">
+              <div><div class="k" id="lbl-B">Left (outB)</div><div class="sub" id="spd-B">0°/s</div></div>
+              <div class="v" id="pos-B">0°</div>
+            </div>
+            <div class="enc-tile" id="tile-C">
+              <div><div class="k" id="lbl-C">Right (outC)</div><div class="sub" id="spd-C">0°/s</div></div>
+              <div class="v" id="pos-C">0°</div>
+            </div>
+          </div>
+          <div style="width:100%; display:flex; gap:8px;">
+            <button class="ghost" id="btnSwapDrive" style="flex:1; padding:5px 8px; font-size:0.74rem;" title="Swap Left & Right drive wheel ports">⇄ Swap L/R Drive</button>
+            <button class="ghost" id="btnSwapMech" style="flex:1; padding:5px 8px; font-size:0.74rem;" title="Swap Lift & Gripper motor ports">⇄ Swap Lift/Grip</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- RIGHT: LIFT & GRIPPER CONTROLS -->
+      <section class="card">
+        <div class="card-head">
+          <div class="card-title"><span class="port-chip mech">A + D</span> Forklift &amp; Gripper</div>
+          <span class="hint">Hold = Move · Release = Hold</span>
+        </div>
+
+        <!-- Lift (Port A) -->
+        <div class="mech-section">
+          <div class="mech-head">
+            <div class="mech-title"><span class="port-chip mech">A</span> Lift Carriage</div>
+            <span class="hint">Speed: <strong id="liftSpdLbl">15</strong>%</span>
+          </div>
+          <div class="mech-btn-pair">
+            <button class="mech-btn" data-lift="up" id="btn-lift-up" title="Lift Up (R or I)">
+              <span class="kbd-badge">R / I</span>
+              <span class="icon">⬆</span>
+              <span class="lbl">Lift Up</span>
+            </button>
+            <button class="mech-btn" data-lift="down" id="btn-lift-down" title="Lift Down (F or K)">
+              <span class="kbd-badge">F / K</span>
+              <span class="icon">⬇</span>
+              <span class="lbl">Lift Down</span>
+            </button>
+          </div>
+          <input id="liftSpd" type="range" min="5" max="45" value="15" />
+          <div class="nudge-row">
+            <button class="ghost" data-jog-port="A" data-jog-dir="1">Nudge Up +12°</button>
+            <button class="ghost" data-jog-port="A" data-jog-dir="-1">Nudge Down -12°</button>
+            <label class="invert-lbl" title="Flip Up/Down motor polarity">
+              <input type="checkbox" id="chkInvertLift" /> Invert
+            </label>
+          </div>
+        </div>
+
+        <!-- Gripper (Port D) -->
+        <div class="mech-section">
+          <div class="mech-head">
+            <div class="mech-title"><span class="port-chip mech">D</span> Gripper Jaws</div>
+            <span class="hint">Speed: <strong id="gripSpdLbl">15</strong>% · Stall Safe</span>
+          </div>
+          <div class="mech-btn-pair">
+            <button class="mech-btn" data-grip="close" id="btn-grip-close" title="Close / Grab (E or O)">
+              <span class="kbd-badge">E / O</span>
+              <span class="icon">▶◀</span>
+              <span class="lbl">Grab / Close</span>
+            </button>
+            <button class="mech-btn" data-grip="open" id="btn-grip-open" title="Open / Release (Q or U)">
+              <span class="kbd-badge">Q / U</span>
+              <span class="icon">◀▶</span>
+              <span class="lbl">Open / Drop</span>
+            </button>
+          </div>
+          <input id="gripSpd" type="range" min="5" max="45" value="15" />
+          <div class="nudge-row">
+            <button class="ghost" data-jog-port="D" data-jog-dir="1">Nudge Grab +15°</button>
+            <button class="ghost" data-jog-port="D" data-jog-dir="-1">Nudge Open -15°</button>
+            <label class="invert-lbl" title="Flip Grab/Open motor polarity">
+              <input type="checkbox" id="chkInvertGrip" /> Invert
+            </label>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- Live Sensors: Color (S1) + Gyro (S2) + NXTCam-v5 (S3) -->
+    <div class="sensors-grid">
+      <!-- Color Sensor -->
+      <section class="card">
+        <div class="card-head">
+          <div class="card-title"><span class="port-chip" id="colorPortChip">S1</span> Color</div>
+          <span class="status-tag" id="colorStatus">offline</span>
+        </div>
+        <div class="color-preview">
+          <div class="color-orb" id="colorOrb"></div>
+          <div>
+            <div class="sensor-big" id="colorName" style="font-size:1.45rem;">No Color</div>
+            <div class="sensor-sub" id="colorId">ID: 0</div>
+          </div>
+        </div>
+        <div class="hint" style="margin-top:auto;">EV3 Color Sensor (COL-COLOR mode)</div>
+      </section>
+
+      <!-- Gyro -->
+      <section class="card">
+        <div class="card-head">
+          <div class="card-title"><span class="port-chip" id="gyroPortChip">S2</span> Gyro</div>
+          <span class="status-tag" id="gyroStatus">offline</span>
+        </div>
+        <div class="compass-wrap">
+          <div>
+            <div class="sensor-big" id="gyroAngle">0°</div>
+            <div class="sensor-sub" id="gyroRate">Rate: 0 °/s · Raw: 0°</div>
+          </div>
+          <svg viewBox="0 0 64 64" width="60" height="60" aria-label="Gyro heading compass">
+            <circle cx="32" cy="32" r="28" fill="#0a0e17" stroke="rgba(148,163,184,0.28)" stroke-width="2" />
+            <text x="32" y="13" text-anchor="middle" fill="#64748b" font-size="8" font-family="JetBrains Mono">0°</text>
+            <g id="gyroNeedle" transform="rotate(0 32 32)">
+              <polygon points="32,10 36,34 32,30 28,34" fill="#38bdf8" />
+              <polygon points="32,52 35,34 32,37 29,34" fill="#475569" />
+            </g>
+            <circle cx="32" cy="32" r="3" fill="#f1f5f9" />
+          </svg>
+        </div>
+        <div style="display:flex; gap:8px; margin-top:auto;">
+          <button class="ghost" id="btnGyroZero" style="flex:1; font-size:0.76rem;">Zero Heading</button>
+          <button class="amber" id="btnGyroCal" style="font-size:0.76rem;" title="Hardware recalibrate while robot is completely still">Recalibrate</button>
+        </div>
+      </section>
+
+      <!-- NXTCam-v5 -->
+      <section class="card">
+        <div class="card-head">
+          <div class="card-title"><span class="port-chip mech" id="camPortChip">S3</span> NXTCam-v5 Vision</div>
+          <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+            <span class="status-tag" id="camStatus">offline</span>
+            <button class="ghost" data-cam-cmd="reconnect" style="padding:3px 8px; font-size:0.73rem;">Reconnect</button>
+            <button class="ghost" data-cam-cmd="enable" style="padding:3px 8px; font-size:0.73rem;">Track On</button>
+            <button class="ghost" data-cam-cmd="disable" style="padding:3px 8px; font-size:0.73rem;">Off</button>
+          </div>
+        </div>
+        <div class="cam-layout">
+          <canvas id="camCanvas" class="cam-canvas" width="280" height="190"></canvas>
+          <div>
+            <div class="hint" id="camMeta" style="font-family:var(--font-mono); margin-bottom:6px;">Waiting for NXTCam-v5 on in3…</div>
+            <div class="blob-list" id="camBlobList">No blobs detected.</div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <!-- Bottom Keyboard Reference -->
+    <div class="keys-bar">
+      <div class="key-group"><kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd> or <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Drive &amp; Curve</div>
+      <div class="key-group"><kbd>R</kbd>/<kbd>F</kbd> or <kbd>I</kbd>/<kbd>K</kbd> Lift Up/Down</div>
+      <div class="key-group"><kbd>E</kbd>/<kbd>Q</kbd> or <kbd>O</kbd>/<kbd>U</kbd> Grab/Open</div>
+      <div class="key-group"><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> Speed Gear</div>
+      <div class="key-group"><kbd>Shift</kbd> Boost</div>
+      <div class="key-group"><kbd>H</kbd> Horn</div>
+      <div class="key-group"><kbd>Space</kbd> E-STOP</div>
+    </div>
+  </main>
+
+  <script>
+    // --- Persistent Settings ---
+    const driveSpdEl = document.getElementById("driveSpd");
+    const driveSpdLbl = document.getElementById("driveSpdLbl");
+    const liftSpdEl = document.getElementById("liftSpd");
+    const liftSpdLbl = document.getElementById("liftSpdLbl");
+    const gripSpdEl = document.getElementById("gripSpd");
+    const gripSpdLbl = document.getElementById("gripSpdLbl");
+    const chkInvertLift = document.getElementById("chkInvertLift");
+    const chkInvertGrip = document.getElementById("chkInvertGrip");
+    const gearBtns = Array.from(document.querySelectorAll("[data-gear]"));
+
+    function loadSettings() {
+      try {
+        const s = JSON.parse(localStorage.getItem("g1_manual_drive") || "{}");
+        if (s.driveSpd) driveSpdEl.value = s.driveSpd;
+        if (s.liftSpd) liftSpdEl.value = s.liftSpd;
+        if (s.gripSpd) gripSpdEl.value = s.gripSpd;
+        if (s.invertLift !== undefined) chkInvertLift.checked = Boolean(s.invertLift);
+        if (s.invertGrip !== undefined) chkInvertGrip.checked = Boolean(s.invertGrip);
+      } catch (_) {}
+      syncSpeedLabels();
+    }
+
+    function saveSettings() {
+      localStorage.setItem("g1_manual_drive", JSON.stringify({
+        driveSpd: Number(driveSpdEl.value),
+        liftSpd: Number(liftSpdEl.value),
+        gripSpd: Number(gripSpdEl.value),
+        invertLift: chkInvertLift.checked,
+        invertGrip: chkInvertGrip.checked,
+      }));
+    }
+
+    function syncSpeedLabels() {
+      const ds = Number(driveSpdEl.value);
+      driveSpdLbl.textContent = ds;
+      liftSpdLbl.textContent = liftSpdEl.value;
+      gripSpdLbl.textContent = gripSpdEl.value;
+      gearBtns.forEach(b => b.classList.toggle("active", Number(b.dataset.gear) === ds));
+    }
+
+    function setGear(speed) {
+      driveSpdEl.value = speed;
+      syncSpeedLabels();
+      saveSettings();
+    }
+
+    driveSpdEl.addEventListener("input", () => { syncSpeedLabels(); saveSettings(); });
+    liftSpdEl.addEventListener("input", () => { syncSpeedLabels(); saveSettings(); });
+    gripSpdEl.addEventListener("input", () => { syncSpeedLabels(); saveSettings(); });
+    chkInvertLift.addEventListener("change", saveSettings);
+    chkInvertGrip.addEventListener("change", saveSettings);
+    gearBtns.forEach(b => b.addEventListener("click", () => setGear(Number(b.dataset.gear))));
+    loadSettings();
+
+    // Sync saved drive trim from Motor Lab / Sequences on connect
+    let trimSyncedToEv3 = false;
+    async function syncSavedTrim() {
+      try {
+        const s = JSON.parse(localStorage.getItem("g1_drive_trim") || "{}");
+        const tv = s.trim !== undefined ? Number(s.trim) : -1.5;
+        const left_ratio = tv < 0 ? Number((1 + tv / 100).toFixed(4)) : 1.0;
+        const right_ratio = tv > 0 ? Number((1 - tv / 100).toFixed(4)) : 1.0;
+        await fetch("/api/drive_config", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            left_ratio,
+            right_ratio,
+            encoder_sync: s.encoder_sync !== undefined ? Boolean(s.encoder_sync) : true,
+            soft_start: s.soft_start !== undefined ? Boolean(s.soft_start) : true,
+          }),
+        });
+        trimSyncedToEv3 = true;
+      } catch (_) {}
+    }
+
+    // --- Unified Input State (Keyboard + Mouse/Touch) ---
+    const heldKeys = new Set();
+    let mouseDrivePad = null; // "F"|"B"|"L"|"R"|"FL"|"FR"|"BL"|"BR"|null
+    let mouseLiftDir = 0;     // +1 up, -1 down, 0 idle
+    let mouseGripDir = 0;     // +1 close, -1 open, 0 idle
+
+    let driveActive = false;
+    let liftActive = false;
+    let gripActive = false;
+
+    function fireJson(url, body = {}) {
+      return fetch(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      }).catch(() => {});
+    }
+
+    function computeDriveCommand() {
+      let fwd = 0;
+      let turn = 0;
+
+      // Keyboard axes
+      if (heldKeys.has("ArrowUp") || heldKeys.has("KeyW")) fwd += 1;
+      if (heldKeys.has("ArrowDown") || heldKeys.has("KeyS")) fwd -= 1;
+      if (heldKeys.has("ArrowRight") || heldKeys.has("KeyD")) turn += 1;
+      if (heldKeys.has("ArrowLeft") || heldKeys.has("KeyA")) turn -= 1;
+
+      // Mouse pad overrides if held
+      if (mouseDrivePad) {
+        fwd = 0; turn = 0;
+        if (mouseDrivePad.includes("F")) fwd = 1;
+        if (mouseDrivePad.includes("B")) fwd = -1;
+        if (mouseDrivePad.includes("R")) turn = 1;
+        if (mouseDrivePad.includes("L")) turn = -1;
+      }
+
+      if (fwd === 0 && turn === 0) return { active: false, left: 0, right: 0, fwd: 0, turn: 0 };
+
+      const boost = (heldKeys.has("ShiftLeft") || heldKeys.has("ShiftRight")) ? 10 : 0;
+      const spd = Math.min(60, Number(driveSpdEl.value) + boost);
+      let left = 0;
+      let right = 0;
+
+      if (fwd !== 0 && turn === 0) {
+        left = fwd * spd;
+        right = fwd * spd;
+      } else if (fwd === 0 && turn !== 0) {
+        // Spin in place slightly gentler for control
+        const spin = Math.max(12, Math.round(spd * 0.85));
+        left = turn * spin;
+        right = -turn * spin;
+      } else {
+        // Smooth curved steering when combining Forward/Back + Left/Right
+        const inner = Math.round(spd * 0.35);
+        if (turn > 0) {
+          left = fwd * spd;
+          right = fwd * inner;
+        } else {
+          left = fwd * inner;
+          right = fwd * spd;
+        }
+      }
+      return { active: true, left, right, fwd, turn };
+    }
+
+    function computeLiftDir() {
+      if (mouseLiftDir !== 0) return mouseLiftDir;
+      let d = 0;
+      if (heldKeys.has("KeyR") || heldKeys.has("KeyI") || heldKeys.has("PageUp")) d += 1;
+      if (heldKeys.has("KeyF") || heldKeys.has("KeyK") || heldKeys.has("PageDown")) d -= 1;
+      return d;
+    }
+
+    function computeGripDir() {
+      if (mouseGripDir !== 0) return mouseGripDir;
+      let d = 0;
+      if (heldKeys.has("KeyE") || heldKeys.has("KeyO")) d += 1;
+      if (heldKeys.has("KeyQ") || heldKeys.has("KeyU")) d -= 1;
+      return d;
+    }
+
+    function updateVisualState(drv, liftDir, gripDir) {
+      // Highlight D-pad buttons
+      const padF = document.getElementById("pad-F");
+      const padB = document.getElementById("pad-B");
+      const padL = document.getElementById("pad-L");
+      const padR = document.getElementById("pad-R");
+      padF.classList.toggle("pressed", drv.fwd > 0);
+      padB.classList.toggle("pressed", drv.fwd < 0);
+      padL.classList.toggle("pressed", drv.turn < 0);
+      padR.classList.toggle("pressed", drv.turn > 0);
+
+      document.querySelectorAll("[data-pad].diag").forEach(btn => {
+        const p = btn.dataset.pad;
+        const match =
+          (p === "FL" && drv.fwd > 0 && drv.turn < 0) ||
+          (p === "FR" && drv.fwd > 0 && drv.turn > 0) ||
+          (p === "BL" && drv.fwd < 0 && drv.turn < 0) ||
+          (p === "BR" && drv.fwd < 0 && drv.turn > 0);
+        btn.classList.toggle("pressed", match);
+      });
+
+      document.getElementById("btn-lift-up").classList.toggle("pressed", liftDir > 0);
+      document.getElementById("btn-lift-down").classList.toggle("pressed", liftDir < 0);
+      document.getElementById("btn-grip-close").classList.toggle("pressed", gripDir > 0);
+      document.getElementById("btn-grip-open").classList.toggle("pressed", gripDir < 0);
+
+      document.getElementById("driveVectorTxt").textContent = `L: ${drv.left}% · R: ${drv.right}%`;
+
+      // SVG direction arrow
+      const arrowEl = document.getElementById("svgDirArrow");
+      if (drv.fwd > 0 && drv.turn === 0) arrowEl.textContent = "▲ FWD";
+      else if (drv.fwd < 0 && drv.turn === 0) arrowEl.textContent = "▼ REV";
+      else if (drv.fwd === 0 && drv.turn < 0) arrowEl.textContent = "↺ LEFT";
+      else if (drv.fwd === 0 && drv.turn > 0) arrowEl.textContent = "↻ RIGHT";
+      else if (drv.fwd > 0 && drv.turn < 0) arrowEl.textContent = "↖ FWD-L";
+      else if (drv.fwd > 0 && drv.turn > 0) arrowEl.textContent = "↗ FWD-R";
+      else if (drv.fwd < 0 && drv.turn < 0) arrowEl.textContent = "↙ REV-L";
+      else if (drv.fwd < 0 && drv.turn > 0) arrowEl.textContent = "↘ REV-R";
+      else arrowEl.textContent = "";
+
+      // Live action badge
+      const badge = document.getElementById("actionBadge");
+      const parts = [];
+      if (drv.active) parts.push(`DRIVE ${drv.left}/${drv.right}%`);
+      if (liftDir > 0) parts.push("LIFT UP");
+      else if (liftDir < 0) parts.push("LIFT DOWN");
+      if (gripDir > 0) parts.push("GRABBING");
+      else if (gripDir < 0) parts.push("OPENING");
+
+      if (parts.length > 0) {
+        badge.textContent = parts.join(" · ");
+        badge.className = "live-badge active";
+      } else {
+        badge.textContent = "IDLE — Ready";
+        badge.className = "live-badge";
+      }
+    }
+
+    // Main 100ms control loop (keeps EV3 watchdog fed smoothly, stops crisply on release)
+    function controlTick() {
+      const drv = computeDriveCommand();
+      const liftDir = computeLiftDir();
+      const gripDir = computeGripDir();
+      updateVisualState(drv, liftDir, gripDir);
+
+      // Drive (Ports B + C)
+      if (drv.active) {
+        driveActive = true;
+        fireJson("/api/drive", { left: drv.left, right: drv.right, timeout: 0.35 });
+      } else if (driveActive) {
+        driveActive = false;
+        fireJson("/api/stop", { port: "drive", stop_action: "brake" });
+      }
+
+      // Lift (Port A — always hold on stop!)
+      if (liftDir !== 0) {
+        liftActive = true;
+        const sign = chkInvertLift.checked ? -liftDir : liftDir;
+        const speed = sign * Number(liftSpdEl.value);
+        fireJson("/api/motor/run", {
+          port: "A",
+          speed,
+          timeout: 0.35,
+          stop_action: "hold",
+          stall_protect: true,
+        });
+      } else if (liftActive) {
+        liftActive = false;
+        fireJson("/api/stop", { port: "A", stop_action: "hold" });
+      }
+
+      // Gripper (Port D — always hold + stall protect!)
+      if (gripDir !== 0) {
+        gripActive = true;
+        const sign = chkInvertGrip.checked ? -gripDir : gripDir;
+        const speed = sign * Number(gripSpdEl.value);
+        fireJson("/api/motor/run", {
+          port: "D",
+          speed,
+          timeout: 0.35,
+          stop_action: "hold",
+          stall_protect: true,
+        });
+      } else if (gripActive) {
+        gripActive = false;
+        fireJson("/api/stop", { port: "D", stop_action: "hold" });
+      }
+    }
+
+    setInterval(controlTick, 100);
+
+    function emergencyStop() {
+      heldKeys.clear();
+      mouseDrivePad = null;
+      mouseLiftDir = 0;
+      mouseGripDir = 0;
+      driveActive = false;
+      liftActive = false;
+      gripActive = false;
+      updateVisualState({ active: false, left: 0, right: 0, fwd: 0, turn: 0 }, 0, 0);
+      fireJson("/api/stop", { port: "all", stop_action: "brake" });
+    }
+
+    function releaseAllInputsSafely() {
+      const hadAny = heldKeys.size > 0 || mouseDrivePad || mouseLiftDir || mouseGripDir;
+      heldKeys.clear();
+      mouseDrivePad = null;
+      mouseLiftDir = 0;
+      mouseGripDir = 0;
+      if (hadAny || driveActive || liftActive || gripActive) {
+        controlTick();
+      }
+    }
+
+    // --- Mouse & Touch Bindings ---
+    document.querySelectorAll("[data-pad]").forEach(btn => {
+      const dir = btn.dataset.pad;
+      btn.addEventListener("pointerdown", e => {
+        e.preventDefault();
+        btn.setPointerCapture?.(e.pointerId);
+        mouseDrivePad = dir;
+        controlTick();
+      });
+      const release = () => {
+        if (mouseDrivePad === dir) {
+          mouseDrivePad = null;
+          controlTick();
+        }
+      };
+      btn.addEventListener("pointerup", release);
+      btn.addEventListener("pointercancel", release);
+      btn.addEventListener("lostpointercapture", release);
+    });
+
+    document.querySelectorAll("[data-lift]").forEach(btn => {
+      const d = btn.dataset.lift === "up" ? 1 : -1;
+      btn.addEventListener("pointerdown", e => {
+        e.preventDefault();
+        btn.setPointerCapture?.(e.pointerId);
+        mouseLiftDir = d;
+        controlTick();
+      });
+      const release = () => {
+        if (mouseLiftDir === d) {
+          mouseLiftDir = 0;
+          controlTick();
+        }
+      };
+      btn.addEventListener("pointerup", release);
+      btn.addEventListener("pointercancel", release);
+      btn.addEventListener("lostpointercapture", release);
+    });
+
+    document.querySelectorAll("[data-grip]").forEach(btn => {
+      const d = btn.dataset.grip === "close" ? 1 : -1;
+      btn.addEventListener("pointerdown", e => {
+        e.preventDefault();
+        btn.setPointerCapture?.(e.pointerId);
+        mouseGripDir = d;
+        controlTick();
+      });
+      const release = () => {
+        if (mouseGripDir === d) {
+          mouseGripDir = 0;
+          controlTick();
+        }
+      };
+      btn.addEventListener("pointerup", release);
+      btn.addEventListener("pointercancel", release);
+      btn.addEventListener("lostpointercapture", release);
+    });
+
+    // Quick step-nudge buttons for Lift (A) and Gripper (D)
+    document.querySelectorAll("[data-jog-port]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const port = btn.dataset.jogPort;
+        let dir = Number(btn.dataset.jogDir);
+        if (port === "A" && chkInvertLift.checked) dir = -dir;
+        if (port === "D" && chkInvertGrip.checked) dir = -dir;
+        const degrees = dir * (port === "A" ? 12 : 15);
+        const speed = Number(port === "A" ? liftSpdEl.value : gripSpdEl.value);
+        fireJson("/api/motor/jog", {
+          port,
+          degrees,
+          speed,
+          stop_action: "hold",
+          stall_protect: true,
+        });
+      });
+    });
+
+    document.getElementById("pad-STOP").addEventListener("click", emergencyStop);
+    document.getElementById("btnEStop").addEventListener("click", emergencyStop);
+    document.getElementById("btnReleaseAll").addEventListener("click", () => {
+      releaseAllInputsSafely();
+      fireJson("/api/motor/release", { port: "all" });
+    });
+    document.getElementById("btnZeroAll").addEventListener("click", () => fireJson("/api/motor/reset", { port: "all" }));
+    document.getElementById("btnSwapDrive").addEventListener("click", () => fireJson("/api/motor/map", { swap_drive: true }));
+    document.getElementById("btnSwapMech").addEventListener("click", () => fireJson("/api/motor/map", { swap_mech: true }));
+    document.getElementById("btnHorn").addEventListener("click", () => fireJson("/api/beep", { freq: 720, duration_ms: 140 }));
+    document.getElementById("btnGyroZero").addEventListener("click", () => fireJson("/api/gyro/reset", { hard: false }));
+    document.getElementById("btnGyroCal").addEventListener("click", () => fireJson("/api/gyro/reset", { hard: true }));
+    document.querySelectorAll("[data-cam-cmd]").forEach(btn => {
+      btn.addEventListener("click", () => fireJson("/api/nxtcam/cmd", { command: btn.dataset.camCmd }));
+    });
+
+    const BLOB_COLORS = {
+      1: "#ef4444",
+      2: "#e2e8f0",
+      4: "#38bdf8",
+      8: "#3b82f6",
+      16: "#06b6d4",
+      32: "#f97316",
+      64: "#22c55e",
+      128: "#a855f7",
+    };
+    const BLOB_NAMES = {
+      16: "Cyan",
+      32: "Orange",
+    };
+
+    function renderNxtCam(cam) {
+      const statusEl = document.getElementById("camStatus");
+      const metaEl = document.getElementById("camMeta");
+      const listEl = document.getElementById("camBlobList");
+      const canvas = document.getElementById("camCanvas");
+      const ctx = canvas.getContext("2d");
+
+      const connected = Boolean(cam && cam.connected);
+      statusEl.textContent = connected ? (cam.tracking ? "tracking" : "paused") : "offline";
+      statusEl.className = "status-tag " + (connected ? "ok" : (cam && cam.error ? "err" : ""));
+
+      const idStr = [cam.vendor, cam.device_id, cam.firmware].filter(Boolean).join(" ") || "NXTCam-v5";
+      if (connected) {
+        metaEl.textContent = `${idStr} (${cam.port} · ${cam.backend || "i2c"}) · ${cam.count || 0} blob(s)`;
+      } else {
+        metaEl.textContent = cam && cam.error ? `Error: ${cam.error}` : `Not connected on ${cam ? cam.port : "in3"}`;
+      }
+
+      const blobs = (cam && Array.isArray(cam.blobs)) ? cam.blobs : [];
+      let maxX = 240, maxY = 160;
+      blobs.forEach(b => {
+        if (b.x2 > maxX) maxX = 255;
+        if (b.y2 > maxY) maxY = 255;
+      });
+      const sx = canvas.width / maxX;
+      const sy = canvas.height / maxY;
+
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.strokeStyle = "rgba(148,163,184,0.16)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(canvas.width / 2, 0); ctx.lineTo(canvas.width / 2, canvas.height);
+      ctx.moveTo(0, canvas.height / 2); ctx.lineTo(canvas.width, canvas.height / 2);
+      ctx.stroke();
+
+      blobs.forEach((b, idx) => {
+        const col = BLOB_COLORS[b.color] || "#38bdf8";
+        const cname = BLOB_NAMES[b.color] ? ` ${BLOB_NAMES[b.color]}` : "";
+        const rx = b.x1 * sx, ry = b.y1 * sy, rw = Math.max(4, b.w * sx), rh = Math.max(4, b.h * sy);
+        ctx.fillStyle = col + "33";
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 2;
+        ctx.fillRect(rx, ry, rw, rh);
+        ctx.strokeRect(rx, ry, rw, rh);
+        ctx.fillStyle = "#f8fafc";
+        ctx.font = "bold 10px JetBrains Mono, monospace";
+        ctx.fillText(`#${idx + 1} C${b.color}${cname}`, rx + 3, Math.max(11, ry - 3));
+        ctx.beginPath();
+        ctx.arc(b.cx * sx, b.cy * sy, 3, 0, Math.PI * 2);
+        ctx.fillStyle = col;
+        ctx.fill();
+      });
+
+      if (!blobs.length) {
+        listEl.innerHTML = `<span style="color:var(--muted);">${connected ? "No blobs in view." : "Camera offline."}</span>`;
+      } else {
+        listEl.innerHTML = blobs.map((b, idx) => {
+          const col = BLOB_COLORS[b.color] || "#38bdf8";
+          const cname = BLOB_NAMES[b.color] ? ` (${BLOB_NAMES[b.color]})` : "";
+          return `<div class="blob-row"><span class="blob-swatch" style="background:${col};"></span><span><strong>#${idx + 1} C${b.color}${cname}</strong> · cx=${b.cx} cy=${b.cy} y2=${b.y2} · ${b.w}×${b.h} (A=${b.area})</span></div>`;
+        }).join("");
+      }
+    }
+
+    // --- Keyboard Bindings ---
+    const CONTROL_KEYS = new Set([
+      "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight",
+      "KeyW", "KeyA", "KeyS", "KeyD",
+      "KeyR", "KeyF", "KeyI", "KeyK", "PageUp", "PageDown",
+      "KeyE", "KeyQ", "KeyO", "KeyU",
+      "ShiftLeft", "ShiftRight",
+    ]);
+
+    function isTypingTarget(el) {
+      return el && ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName);
+    }
+
+    window.addEventListener("keydown", e => {
+      if (isTypingTarget(document.activeElement)) return;
+
+      if (e.code === "Space") {
+        e.preventDefault();
+        document.getElementById("pad-STOP").classList.add("pressed");
+        emergencyStop();
+        return;
+      }
+      if (e.code === "Digit1") { setGear(15); return; }
+      if (e.code === "Digit2") { setGear(25); return; }
+      if (e.code === "Digit3") { setGear(40); return; }
+      if (e.code === "KeyH" && !e.repeat) {
+        fireJson("/api/beep", { freq: 720, duration_ms: 140 });
+        return;
+      }
+
+      if (CONTROL_KEYS.has(e.code)) {
+        e.preventDefault();
+        if (!heldKeys.has(e.code)) {
+          heldKeys.add(e.code);
+          controlTick();
+        }
+      }
+    });
+
+    window.addEventListener("keyup", e => {
+      if (e.code === "Space") {
+        document.getElementById("pad-STOP").classList.remove("pressed");
+        return;
+      }
+      if (heldKeys.delete(e.code)) {
+        controlTick();
+      }
+    });
+
+    window.addEventListener("blur", releaseAllInputsSafely);
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) releaseAllInputsSafely();
+    });
+
+    // --- Live Telemetry Polling (4 Hz) ---
+    async function pollStatus() {
+      try {
+        const data = await fetch("/api/status").then(r => r.json());
+        const st = data.status;
+        document.getElementById("connDot").className = "led" + (st.connected ? " ok" : "");
+        document.getElementById("connText").textContent = st.connected
+          ? `Connected (${st.peer})`
+          : `Waiting for EV3 (${st.listen})…`;
+
+        if (st.connected && !trimSyncedToEv3) syncSavedTrim();
+        if (!st.connected) trimSyncedToEv3 = false;
+
+        const motors = st.motors || {};
+        const roleLabels = { A: "Lift", B: "Left", C: "Right", D: "Grip" };
+        for (const p of ["A", "B", "C", "D"]) {
+          const m = motors[p] || {};
+          document.getElementById(`lbl-${p}`).textContent = `${roleLabels[p]} (${m.port || "out" + p})`;
+          document.getElementById(`pos-${p}`).textContent = `${m.pos ?? 0}°`;
+          document.getElementById(`spd-${p}`).textContent = m.stalled ? "STALLED" : `${m.speed ?? 0}°/s`;
+          document.getElementById(`tile-${p}`).classList.toggle("stalled", Boolean(m.stalled));
+        }
+
+        // Animate SVG carriage height from Port A encoder (~0..80 deg mapped to 0..-68 px)
+        const rawA = Number((motors.A || {}).pos || 0);
+        const signedA = chkInvertLift.checked ? -rawA : rawA;
+        const liftFrac = Math.max(0, Math.min(1, signedA / 80));
+        const yOffset = -Math.round(liftFrac * 68);
+        document.getElementById("svgCarriage").setAttribute("transform", `translate(0, ${yOffset})`);
+
+        // Animate SVG gripper jaw gap from Port D encoder
+        const rawD = Number((motors.D || {}).pos || 0);
+        const signedD = chkInvertGrip.checked ? -rawD : rawD;
+        const gripFrac = Math.max(0, Math.min(1, signedD / 60));
+        const gapShift = Math.round(gripFrac * 3);
+        document.getElementById("svgJawTop").setAttribute("y", 104 + gapShift);
+        document.getElementById("svgJawBot").setAttribute("y", 113 - gapShift);
+
+        // Highlight gripper stall if holding an object
+        if ((motors.D || {}).stalled) {
+          const badge = document.getElementById("actionBadge");
+          badge.textContent = "GRIPPER STALL CUTOFF — Holding Object";
+          badge.className = "live-badge stalled";
+        }
+
+        // --- Live Sensors (auto-detected ports) ---
+        const sensors = st.sensors || {};
+        const fmtPort = p => p ? p.toUpperCase().replace("IN", "S") : "?";
+        const EV3_COLOR_HEX = {
+          0: "#1e293b",
+          1: "#090d16",
+          2: "#2563eb",
+          3: "#16a34a",
+          4: "#eab308",
+          5: "#dc2626",
+          6: "#f8fafc",
+          7: "#78350f",
+        };
+        const col = sensors.color || {};
+        if (col.port) document.getElementById("colorPortChip").textContent = fmtPort(col.port);
+        const colStatus = document.getElementById("colorStatus");
+        colStatus.textContent = col.connected ? "ready" : "offline";
+        colStatus.className = "status-tag " + (col.connected ? "ok" : "");
+        const cid = col.color_id ?? 0;
+        document.getElementById("colorName").textContent = col.connected ? (col.color_name || "No Color") : "Offline";
+        document.getElementById("colorId").textContent = `ID: ${cid}`;
+        const orb = document.getElementById("colorOrb");
+        const hex = EV3_COLOR_HEX[cid] || "#1e293b";
+        orb.style.background = hex;
+        orb.style.boxShadow = (col.connected && cid > 0) ? `0 0 18px ${hex}88` : "inset 0 0 10px rgba(0,0,0,0.35)";
+
+        const gyro = sensors.gyro || {};
+        if (gyro.port) document.getElementById("gyroPortChip").textContent = fmtPort(gyro.port);
+        const gyroStatus = document.getElementById("gyroStatus");
+        gyroStatus.textContent = gyro.connected ? "ready" : "offline";
+        gyroStatus.className = "status-tag " + (gyro.connected ? "ok" : "");
+        const gAngle = gyro.angle ?? 0;
+        document.getElementById("gyroAngle").textContent = `${gAngle}°`;
+        document.getElementById("gyroRate").textContent = `Rate: ${gyro.rate ?? 0} °/s · Raw: ${gyro.raw_angle ?? 0}°`;
+        document.getElementById("gyroNeedle").setAttribute("transform", `rotate(${gAngle} 32 32)`);
+
+        const cam = sensors.nxtcam || {};
+        if (cam.port) document.getElementById("camPortChip").textContent = fmtPort(cam.port);
+        renderNxtCam(cam);
+      } catch (_) {}
+    }
+
+    setInterval(pollStatus, 250);
+    pollStatus();
+  </script>
+</body>
+</html>

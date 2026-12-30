@@ -108,13 +108,19 @@
       gap: 16px;
       margin-bottom: 18px;
     }
+    .sensors-strip {
+      display: grid;
+      grid-template-columns: minmax(200px, 0.75fr) minmax(220px, 0.8fr) minmax(340px, 1.6fr);
+      gap: 16px;
+      margin-bottom: 18px;
+    }
     .bottom-grid {
       display: grid;
       grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.3fr);
       gap: 16px;
     }
     @media (max-width: 960px) {
-      .motors-grid, .bottom-grid { grid-template-columns: 1fr; }
+      .motors-grid, .sensors-strip, .bottom-grid { grid-template-columns: 1fr; }
     }
 
     .card {
@@ -189,6 +195,7 @@
     </div>
     <div class="nav-tabs">
       <a class="nav-tab active" href="/">Motor Lab</a>
+      <a class="nav-tab" href="/drive">Manual Drive</a>
       <a class="nav-tab" href="/sequences">Sequences</a>
     </div>
     <div class="topbar-right">
@@ -202,6 +209,57 @@
 
   <main class="container">
     <div class="motors-grid" id="motorsGrid"></div>
+
+    <div class="sensors-strip">
+      <section class="card">
+        <div class="card-head">
+          <div>
+            <div class="port-badge"><span class="port-tag" id="labColorPortTag">IN 1</span><span class="motor-name">Color Sensor</span></div>
+            <div class="motor-note">COL-COLOR mode</div>
+          </div>
+          <span class="pill" style="padding:3px 9px; font-size:0.74rem;" id="labColorStatus">offline</span>
+        </div>
+        <div style="display:flex; align-items:center; gap:12px;">
+          <div id="labColorSwatch" style="width:40px; height:40px; border-radius:10px; background:#1e293b; border:2px solid var(--border-strong); flex-shrink:0;"></div>
+          <div>
+            <div class="stat-val" id="labColorName" style="font-size:1.25rem;">Offline</div>
+            <div class="hint" id="labColorId" style="font-family:var(--font-mono);">ID: 0</div>
+          </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <div>
+            <div class="port-badge"><span class="port-tag">IN 2</span><span class="motor-name">Gyro Sensor</span></div>
+            <div class="motor-note">Rear yaw heading</div>
+          </div>
+          <span class="pill" style="padding:3px 9px; font-size:0.74rem;" id="labGyroStatus">offline</span>
+        </div>
+        <div class="readout-row" style="grid-template-columns: repeat(2, 1fr);">
+          <div class="stat"><div class="stat-label">Heading</div><div class="stat-val" id="labGyroAngle">0°</div></div>
+          <div class="stat"><div class="stat-label">Rate</div><div class="stat-val" id="labGyroRate">0°/s</div></div>
+        </div>
+        <div class="ctrl-row" style="margin-bottom:0;">
+          <button class="ghost" id="btnLabGyroZero" style="flex:1;">Zero</button>
+          <button class="amber" id="btnLabGyroCal" style="flex:1;">Recalibrate</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <div>
+            <div class="port-badge"><span class="port-tag mech">IN 3</span><span class="motor-name">NXTCam-v5</span></div>
+            <div class="motor-note" id="labCamMeta">Waiting for NXTCam-v5 on in3…</div>
+          </div>
+          <div style="display:flex; gap:6px; align-items:center;">
+            <span class="pill" style="padding:3px 9px; font-size:0.74rem;" id="labCamStatus">offline</span>
+            <button class="ghost" id="btnLabCamReconn" style="padding:4px 8px; font-size:0.74rem;">Reconnect</button>
+          </div>
+        </div>
+        <div id="labCamBlobs" style="background:var(--surface-inset); border:1px solid var(--border); border-radius:8px; padding:8px 10px; min-height:66px; max-height:110px; overflow-y:auto; font-family:var(--font-mono); font-size:0.75rem; color:var(--text-sec);">No blobs detected.</div>
+      </section>
+    </div>
 
     <div class="bottom-grid">
       <section class="card">
@@ -547,6 +605,9 @@
     document.getElementById("btnReleaseAll").addEventListener("click", () => postJson("/api/motor/release", { port: "all" }));
     document.getElementById("btnPing").addEventListener("click", () => postJson("/api/ping"));
     document.getElementById("btnBeep").addEventListener("click", () => postJson("/api/beep"));
+    document.getElementById("btnLabGyroZero").addEventListener("click", () => postJson("/api/gyro/reset", { hard: false }));
+    document.getElementById("btnLabGyroCal").addEventListener("click", () => postJson("/api/gyro/reset", { hard: true }));
+    document.getElementById("btnLabCamReconn").addEventListener("click", () => postJson("/api/nxtcam/cmd", { command: "reconnect" }));
     document.getElementById("btnSendRaw").addEventListener("click", () => {
       try { postJson("/api/raw", JSON.parse(document.getElementById("rawJson").value)); }
       catch (err) { lastResult.textContent = "Invalid JSON: " + err.message; }
@@ -588,6 +649,38 @@
           return `<div class="log-row ${item.dir}"><span class="tag">${tag}</span><span>${JSON.stringify(item.msg)}</span></div>`;
         }).join("");
         logEl.scrollTop = logEl.scrollHeight;
+
+        // Live sensors
+        const sensors = st.sensors || {};
+        const EV3_COLOR_HEX = { 0: "#1e293b", 1: "#090d16", 2: "#2563eb", 3: "#16a34a", 4: "#eab308", 5: "#dc2626", 6: "#f8fafc", 7: "#78350f" };
+        const col = sensors.color || {};
+        if (col.port) document.getElementById("labColorPortTag").textContent = col.port.toUpperCase().replace("IN", "IN ");
+        const colPill = document.getElementById("labColorStatus");
+        colPill.textContent = col.connected ? "ready" : "offline";
+        colPill.style.color = col.connected ? "#34d399" : "#64748b";
+        const cid = col.color_id ?? 0;
+        document.getElementById("labColorName").textContent = col.connected ? (col.color_name || "No Color") : "Offline";
+        document.getElementById("labColorId").textContent = `ID: ${cid}`;
+        document.getElementById("labColorSwatch").style.background = EV3_COLOR_HEX[cid] || "#1e293b";
+
+        const gyro = sensors.gyro || {};
+        const gPill = document.getElementById("labGyroStatus");
+        gPill.textContent = gyro.connected ? "ready" : "offline";
+        gPill.style.color = gyro.connected ? "#34d399" : "#64748b";
+        document.getElementById("labGyroAngle").textContent = `${gyro.angle ?? 0}°`;
+        document.getElementById("labGyroRate").textContent = `${gyro.rate ?? 0}°/s`;
+
+        const cam = sensors.nxtcam || {};
+        const cPill = document.getElementById("labCamStatus");
+        cPill.textContent = cam.connected ? (cam.tracking ? "tracking" : "paused") : "offline";
+        cPill.style.color = cam.connected ? "#34d399" : (cam.error ? "#fca5a5" : "#64748b");
+        document.getElementById("labCamMeta").textContent = cam.connected
+          ? `${cam.vendor || "NXTCam"} ${cam.device_id || ""} (i2c-${cam.i2c_bus} ${cam.i2c_addr}) · ${cam.count || 0} blob(s)`
+          : (cam.error ? `Error: ${cam.error}` : "Not connected on in3");
+        const blobs = Array.isArray(cam.blobs) ? cam.blobs : [];
+        document.getElementById("labCamBlobs").innerHTML = blobs.length
+          ? blobs.map((b, i) => `<div>#${i + 1} C${b.color} · center=(${b.cx}, ${b.cy}) · box=(${b.x1},${b.y1})-(${b.x2},${b.y2}) · area=${b.area}</div>`).join("")
+          : (cam.connected ? "No blobs in view." : "Camera offline.");
       } catch (_) {}
     }
     setInterval(pollStatus, 250);

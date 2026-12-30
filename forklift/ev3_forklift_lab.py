@@ -15,10 +15,16 @@ encoder/speed/stall telemetry.
 
 import argparse
 import json
+import os
 import select
 import socket
 import sys
 import time
+
+try:
+    import fcntl
+except ImportError:
+    fcntl = None
 
 from ev3dev2.motor import (
     LargeMotor,
@@ -28,6 +34,31 @@ from ev3dev2.motor import (
     OUTPUT_C,
     OUTPUT_D,
 )
+
+try:
+    from ev3dev2.sensor import INPUT_1, INPUT_2, INPUT_3, INPUT_4, Sensor
+    from ev3dev2.sensor.lego import ColorSensor, GyroSensor
+except ImportError:
+    INPUT_1 = "in1"
+    INPUT_2 = "in2"
+    INPUT_3 = "in3"
+    INPUT_4 = "in4"
+    Sensor = None
+    ColorSensor = None
+    GyroSensor = None
+
+try:
+    from ev3dev2.port import LegoPort
+except ImportError:
+    LegoPort = None
+
+try:
+    from smbus import SMBus
+except ImportError:
+    try:
+        from smbus2 import SMBus
+    except ImportError:
+        SMBus = None
 
 try:
     from ev3dev2.sound import Sound
@@ -49,12 +80,461 @@ VALID_PORTS = ("A", "B", "C", "D")
 VALID_STOP_ACTIONS = ("hold", "brake", "coast")
 VALID_DRIVE_ACTIONS = ("forward", "backward", "turn_left", "turn_right")
 
+INPUT_PORT_MAP = {
+    1: INPUT_1,
+    2: INPUT_2,
+    3: INPUT_3,
+    4: INPUT_4,
+}
+DEFAULT_COLOR_PORT = 1
+DEFAULT_GYRO_PORT = 2
+DEFAULT_CAM_PORT = 3
+
+COLOR_NAMES = {
+    0: "No Color",
+    1: "Black",
+    2: "Blue",
+    3: "Green",
+    4: "Yellow",
+    5: "Red",
+    6: "White",
+    7: "Brown",
+}
+
+NXTCAM_DEFAULT_ADDR = 0x01
+NXTCAM_CMD_REG = 0x41
+NXTCAM_COUNT_REG = 0x42
+NXTCAM_DATA_REG = 0x43
+NXTCAM_COMMANDS = {
+    "sort_size": 0x41,    # 'A'
+    "object_mode": 0x42,  # 'B'
+    "disable": 0x44,      # 'D'
+    "enable": 0x45,       # 'E'
+    "line_mode": 0x4C,    # 'L'
+    "sort_color": 0x55,   # 'U'
+    "no_sort": 0x58,      # 'X'
+}
+I2C_SLAVE_IOCTL = 0x0703
+
 PORT_SPECS = (
     ("A", OUTPUT_A, MediumMotor, "lift", "hold"),
     ("B", OUTPUT_B, LargeMotor, "left_drive", "brake"),
     ("C", OUTPUT_C, LargeMotor, "right_drive", "brake"),
     ("D", OUTPUT_D, MediumMotor, "gripper", "hold"),
 )
+
+PHYS_OUTPUT_MAP = {
+    "outA": OUTPUT_A,
+    "outB": OUTPUT_B,
+    "outC": OUTPUT_C,
+    "outD": OUTPUT_D,
+}
+ORDERED_PHYS_PORTS = ("outA", "outB", "outC", "outD")
+
+
+def _clean_ascii(byte_list):
+    chars = []
+    for b in byte_list:
+        if 32 <= int(b) <= 126:
+            chars.append(chr(int(b)))
+        elif int(b) == 0:
+            break
+    return "".join(chars).strip()
+
+
+class _RawLinuxI2C(object):
+    """Minimal Python 3.5 fallback for /dev/i2c-N when python3-smbus is absent."""
+
+    def __init__(self, bus_num):
+        self.fd = os.open("/dev/i2c-{}".format(int(bus_num)), os.O_RDWR)
+        self._addr = None
+
+    def _set_addr(self, addr):
+        if self._addr != addr:
+            fcntl.ioctl(self.fd, I2C_SLAVE_IOCTL, addr)
+            self._addr = addr
+
+    def write_byte_data(self, addr, reg, val):
+        self._set_addr(addr)
+        os.write(self.fd, bytes([reg & 0xFF, val & 0xFF]))
+
+    def read_byte_data(self, addr, reg):
+        self._set_addr(addr)
+        os.write(self.fd, bytes([reg & 0xFF]))
+        data = os.read(self.fd, 1)
+        if not data:
+            raise OSError("Empty I2C read")
+        return data[0]
+
+    def read_i2c_block_data(self, addr, reg, length):
+        self._set_addr(addr)
+        os.write(self.fd, bytes([reg & 0xFF]))
+        data = os.read(self.fd, length)
+        return list(data)
+
+    def close(self):
+        if self.fd is not None:
+            try:
+                os.close(self.fd)
+            except OSError:
+                pass
+            self.fd = None
+
+
+class NXTCamV5(object):
+    """Driver for Mindsensors NXTCam-v5 on ev3dev-stretch (other-i2c SMBus + ms-nxtcam5 fallback)."""
+
+    def __init__(self, port_num=DEFAULT_CAM_PORT, addr=NXTCAM_DEFAULT_ADDR):
+        self.port_num = int(port_num)
+        self.port_name = "in{}".format(self.port_num)
+        self.addr = int(addr)
+        self.bus_num = None
+        self.bus = None
+        self.ev3_sensor = None
+        self.backend = None
+        self.connected = False
+        self.vendor = ""
+        self.device_id = ""
+        self.firmware = ""
+        self.tracking = False
+        self.mode = "object"
+        self.last_error = None
+        self.connect()
+
+    def _resolve_bus_num(self):
+        symlink = "/dev/i2c-in{}".format(self.port_num)
+        try:
+            if os.path.exists(symlink):
+                real = os.path.realpath(symlink)
+                if "i2c-" in real:
+                    return int(real.rsplit("-", 1)[1])
+        except Exception:
+            pass
+        return self.port_num + 2
+
+    def _open_bus(self, bus_num):
+        if SMBus is not None:
+            return SMBus(bus_num)
+        return _RawLinuxI2C(bus_num)
+
+    def _find_ms_sysfs_dir(self):
+        base = "/sys/class/lego-sensor"
+        if not os.path.isdir(base):
+            return None
+        target_prefix = "ev3-ports:in{}".format(self.port_num)
+        for name in sorted(os.listdir(base)):
+            sdir = os.path.join(base, name)
+            try:
+                with open(os.path.join(sdir, "address"), "r") as f:
+                    addr = f.read().strip()
+                with open(os.path.join(sdir, "driver_name"), "r") as f:
+                    drv = f.read().strip()
+                if drv == "ms-nxtcam5" and (addr.startswith(target_prefix) or ("in{}".format(self.port_num) in addr)):
+                    return sdir
+            except Exception:
+                continue
+        return None
+
+    def _connect_ms_driver(self):
+        sdir = self._find_ms_sysfs_dir()
+        port_addr = INPUT_PORT_MAP.get(self.port_num, self.port_name)
+        if sdir is None:
+            try:
+                if LegoPort is not None:
+                    lp = LegoPort(port_addr)
+                    if getattr(lp, "mode", None) not in ("auto", "nxt-i2c"):
+                        lp.mode = "auto"
+                    for _ in range(10):
+                        time.sleep(0.12)
+                        sdir = self._find_ms_sysfs_dir()
+                        if sdir is not None:
+                            break
+                    if sdir is None:
+                        lp.mode = "nxt-i2c"
+                        time.sleep(0.35)
+                        try:
+                            lp.set_device = "ms-nxtcam5 0x01"
+                            time.sleep(0.25)
+                        except Exception:
+                            pass
+                        sdir = self._find_ms_sysfs_dir()
+            except Exception:
+                pass
+        if sdir is None and Sensor is None:
+            return False
+
+        self.sysfs_dir = sdir
+        self.direct_path = os.path.join(sdir, "direct") if sdir else None
+        if Sensor is not None:
+            try:
+                self.ev3_sensor = Sensor(port_addr, driver_name="ms-nxtcam5")
+            except Exception:
+                self.ev3_sensor = None
+
+        if self.ev3_sensor is None and (not self.direct_path or not os.path.exists(self.direct_path)):
+            return False
+
+        # Probe firmware/vendor/device via direct file if available
+        if self.direct_path and os.path.exists(self.direct_path):
+            try:
+                with open(self.direct_path, "rb", buffering=0) as f:
+                    f.seek(0x00)
+                    self.firmware = _clean_ascii(list(f.read(8)))
+                    f.seek(0x08)
+                    self.vendor = _clean_ascii(list(f.read(8)))
+                    f.seek(0x10)
+                    self.device_id = _clean_ascii(list(f.read(8)))
+            except Exception:
+                pass
+        if not self.vendor:
+            self.vendor = "mndsnsrs"
+        if not self.device_id:
+            self.device_id = "NXTcam5"
+
+        if self.ev3_sensor is not None:
+            try:
+                self.ev3_sensor.command = "TRACK-OBJ"
+            except Exception:
+                pass
+            try:
+                self.ev3_sensor.mode = "TRACK"
+            except Exception:
+                pass
+
+        self.backend = "ms-nxtcam5"
+        self.connected = True
+        self.tracking = True
+        self.mode = "object"
+        self.last_error = None
+        print(
+            "NXTCam-v5 ready via ms-nxtcam5 on {}: {} {} {}".format(
+                self.port_name, self.vendor, self.device_id, self.firmware
+            ),
+            flush=True,
+        )
+        return True
+
+    def connect(self):
+        self.close()
+        self.connected = False
+        self.backend = None
+        self.sysfs_dir = None
+        self.direct_path = None
+        self.last_error = None
+
+        # Prefer native ev3dev ms-nxtcam5 kernel driver (reads all 8 blobs via sysfs/direct)
+        if self._connect_ms_driver():
+            return True
+
+        try:
+            if LegoPort is not None:
+                port_addr = INPUT_PORT_MAP.get(self.port_num, self.port_name)
+                lp = LegoPort(port_addr)
+                if getattr(lp, "mode", None) != "other-i2c":
+                    lp.mode = "other-i2c"
+                    time.sleep(0.35)
+            self.bus_num = self._resolve_bus_num()
+            self.bus = self._open_bus(self.bus_num)
+
+            # Probe standard Mindsensors I2C header (0x00 version, 0x08 vendor, 0x10 device)
+            try:
+                self.firmware = _clean_ascii(self.bus.read_i2c_block_data(self.addr, 0x00, 8))
+                self.vendor = _clean_ascii(self.bus.read_i2c_block_data(self.addr, 0x08, 8))
+                self.device_id = _clean_ascii(self.bus.read_i2c_block_data(self.addr, 0x10, 8))
+            except Exception as probe_err:
+                self.last_error = "I2C probe failed on bus {} addr 0x{:02x}: {}".format(
+                    self.bus_num, self.addr, probe_err
+                )
+                self.close()
+                return False
+
+            # Configure Object Tracking + Sort by Size + Enable Tracking
+            self.bus.write_byte_data(self.addr, NXTCAM_CMD_REG, NXTCAM_COMMANDS["object_mode"])
+            time.sleep(0.05)
+            self.bus.write_byte_data(self.addr, NXTCAM_CMD_REG, NXTCAM_COMMANDS["sort_size"])
+            time.sleep(0.05)
+            self.bus.write_byte_data(self.addr, NXTCAM_CMD_REG, NXTCAM_COMMANDS["enable"])
+            time.sleep(0.05)
+
+            self.connected = True
+            self.backend = "other-i2c"
+            self.tracking = True
+            self.mode = "object"
+            print(
+                "NXTCam-v5 ready on {} (i2c-{} 0x{:02x}): {} {} {}".format(
+                    self.port_name, self.bus_num, self.addr, self.vendor, self.device_id, self.firmware
+                ),
+                flush=True,
+            )
+            return True
+        except Exception as err:
+            self.last_error = str(err)
+            self.close()
+            print("NXTCam-v5 ({}) unavailable: {}".format(self.port_name, self.last_error), flush=True)
+            return False
+
+    def close(self):
+        self.ev3_sensor = None
+        self.sysfs_dir = None
+        self.direct_path = None
+        if self.bus is not None:
+            try:
+                self.bus.close()
+            except Exception:
+                pass
+            self.bus = None
+
+    def send_command(self, cmd_name):
+        name = str(cmd_name).strip().lower()
+        if name == "reconnect":
+            ok = self.connect()
+            if not ok:
+                raise RuntimeError(self.last_error or "NXTCam-v5 reconnect failed")
+            return {"command": name, "ok": True, "backend": self.backend}
+        if name not in NXTCAM_COMMANDS:
+            raise ValueError("Unknown NXTCam command: {}".format(cmd_name))
+        if not self.connected:
+            if not self.connect():
+                raise RuntimeError(self.last_error or "NXTCam-v5 not connected")
+        if self.backend == "ms-nxtcam5":
+            ms_map = {"object_mode": "TRACK-OBJ", "line_mode": "TRACK-LINE"}
+            if self.ev3_sensor is not None and name in ms_map:
+                self.ev3_sensor.command = ms_map[name]
+            elif self.direct_path and os.path.exists(self.direct_path):
+                try:
+                    with open(self.direct_path, "r+b", buffering=0) as f:
+                        f.seek(NXTCAM_CMD_REG)
+                        f.write(bytes([NXTCAM_COMMANDS[name]]))
+                except Exception:
+                    pass
+            if name == "enable":
+                self.tracking = True
+            elif name == "disable":
+                self.tracking = False
+            elif name == "object_mode":
+                self.mode = "object"
+            elif name == "line_mode":
+                self.mode = "line"
+            return {"command": name, "ok": True, "backend": self.backend}
+        code = NXTCAM_COMMANDS[name]
+        self.bus.write_byte_data(self.addr, NXTCAM_CMD_REG, code)
+        time.sleep(0.03)
+        if name == "enable":
+            self.tracking = True
+        elif name == "disable":
+            self.tracking = False
+        elif name == "object_mode":
+            self.mode = "object"
+        elif name == "line_mode":
+            self.mode = "line"
+        return {"command": name, "code": code, "ok": True, "backend": self.backend}
+
+    def _build_blob(self, color_id, x1, y1, x2, y2):
+        if x2 < x1:
+            x1, x2 = x2, x1
+        if y2 < y1:
+            y1, y2 = y2, y1
+        w = x2 - x1
+        h = y2 - y1
+        return {
+            "color": int(color_id),
+            "x1": int(x1),
+            "y1": int(y1),
+            "x2": int(x2),
+            "y2": int(y2),
+            "cx": round((x1 + x2) / 2.0, 1),
+            "cy": round((y1 + y2) / 2.0, 1),
+            "w": int(w),
+            "h": int(h),
+            "area": int(w * h),
+        }
+
+    def snapshot(self):
+        base = {
+            "port": self.port_name,
+            "connected": self.connected,
+            "backend": self.backend,
+            "i2c_bus": self.bus_num,
+            "i2c_addr": "0x{:02x}".format(self.addr),
+            "vendor": self.vendor,
+            "device_id": self.device_id,
+            "firmware": self.firmware,
+            "tracking": self.tracking,
+            "mode": self.mode,
+            "count": 0,
+            "blobs": [],
+            "error": self.last_error,
+        }
+        if not self.connected:
+            return base
+        if self.backend == "ms-nxtcam5":
+            if not self.tracking:
+                return base
+            if self.direct_path and os.path.exists(self.direct_path):
+                try:
+                    with open(self.direct_path, "rb", buffering=0) as f:
+                        f.seek(NXTCAM_COUNT_REG)
+                        cnt_b = f.read(1)
+                        raw_count = int(cnt_b[0]) if cnt_b else 0
+                        if 0 <= raw_count <= 8:
+                            blobs = []
+                            for idx in range(raw_count):
+                                f.seek(NXTCAM_DATA_REG + (idx * 5))
+                                row = list(f.read(5))
+                                if len(row) == 5:
+                                    blobs.append(self._build_blob(row[0], row[1], row[2], row[3], row[4]))
+                            base["count"] = len(blobs)
+                            base["blobs"] = blobs
+                            base["error"] = None
+                            self.last_error = None
+                            return base
+                except Exception as err:
+                    self.last_error = str(err)
+            if self.ev3_sensor is not None:
+                try:
+                    cnt = int(self.ev3_sensor.value(0))
+                    blobs = []
+                    if cnt > 0:
+                        blobs.append(self._build_blob(
+                            self.ev3_sensor.value(1),
+                            self.ev3_sensor.value(2),
+                            self.ev3_sensor.value(3),
+                            self.ev3_sensor.value(4),
+                            self.ev3_sensor.value(5),
+                        ))
+                    base["count"] = cnt
+                    base["blobs"] = blobs
+                    base["error"] = None
+                    return base
+                except Exception as err:
+                    self.last_error = str(err)
+                    base["error"] = self.last_error
+                    return base
+            base["error"] = self.last_error
+            return base
+        if self.bus is None:
+            return base
+        try:
+            raw_count = int(self.bus.read_byte_data(self.addr, NXTCAM_COUNT_REG))
+            if raw_count < 0 or raw_count > 8:
+                base["error"] = "Invalid object count: {}".format(raw_count)
+                return base
+            blobs = []
+            for idx in range(raw_count):
+                reg = NXTCAM_DATA_REG + (idx * 5)
+                row = self.bus.read_i2c_block_data(self.addr, reg, 5)
+                if len(row) < 5:
+                    continue
+                blobs.append(self._build_blob(row[0], row[1], row[2], row[3], row[4]))
+            base["count"] = len(blobs)
+            base["blobs"] = blobs
+            base["error"] = None
+            self.last_error = None
+            return base
+        except Exception as err:
+            self.last_error = str(err)
+            base["error"] = self.last_error
+            return base
 
 
 def clamp_speed(value):
@@ -72,29 +552,194 @@ def send_json(sock, payload):
 
 
 class ForkliftHardware(object):
-    """Wraps all 4 G1 forklift motors gracefully (continues if any port is unplugged)."""
+    """Wraps all 4 G1 forklift motors (auto-detecting Large/Medium ports) + live sensors."""
 
-    def __init__(self):
+    def __init__(self, gyro_port=DEFAULT_GYRO_PORT, cam_port=DEFAULT_CAM_PORT, color_port=DEFAULT_COLOR_PORT):
         self.motors = {}
         self.roles = {}
         self.default_stops = {}
+        self.phys_motors = {}
+        self.phys_types = {}
+        self.role_to_phys = {}
 
-        for key, out_port, motor_cls, role, default_stop in PORT_SPECS:
+        for key, out_port, _motor_cls, role, default_stop in PORT_SPECS:
             self.roles[key] = role
             self.default_stops[key] = default_stop
+
+        # Scan physical EV3 output ports so swapped cables (e.g. A/D=Large, B/C=Medium) work seamlessly
+        detected_drivers = self._scan_motor_drivers()
+        for phys_name in ORDERED_PHYS_PORTS:
+            out_port = PHYS_OUTPUT_MAP[phys_name]
+            drv = detected_drivers.get(phys_name)
+            m = None
+            mtype = None
+            candidates = []
+            if drv == "lego-ev3-l-motor":
+                candidates = [("large", LargeMotor)]
+            elif drv == "lego-ev3-m-motor":
+                candidates = [("medium", MediumMotor)]
+            else:
+                candidates = [("large", LargeMotor), ("medium", MediumMotor)]
+            for tname, cls in candidates:
+                try:
+                    m = cls(out_port)
+                    m.stop(stop_action="brake")
+                    mtype = tname
+                    break
+                except Exception:
+                    m = None
+            self.phys_motors[phys_name] = m
+            self.phys_types[phys_name] = mtype
+            if m is not None:
+                print("Detected {} motor on {}".format(mtype, phys_name), flush=True)
+
+        # Auto-assign logical roles: B/C = Large drive wheels, A/D = Medium lift & gripper
+        large_ports = [p for p in ORDERED_PHYS_PORTS if self.phys_types.get(p) == "large"]
+        medium_ports = [p for p in ORDERED_PHYS_PORTS if self.phys_types.get(p) == "medium"]
+        remaining = [p for p in ORDERED_PHYS_PORTS if p not in large_ports and p not in medium_ports]
+
+        def pick(pool, fallback_pool, preferred):
+            if preferred in pool:
+                pool.remove(preferred)
+                return preferred
+            if pool:
+                return pool.pop(0)
+            if preferred in fallback_pool:
+                fallback_pool.remove(preferred)
+                return preferred
+            if fallback_pool:
+                return fallback_pool.pop(0)
+            return preferred
+
+        # Preserve standard CAD mapping (A=lift, B=left, C=right, D=gripper) when hardware matches it;
+        # otherwise auto-map Large motors to drive (B/C) and Medium motors to lift/gripper (A/D).
+        self.role_to_phys = {
+            "A": pick(medium_ports, remaining, "outA"),
+            "B": pick(large_ports, remaining, "outB"),
+            "C": pick(large_ports, remaining, "outC"),
+            "D": pick(medium_ports, remaining, "outD"),
+        }
+        self._apply_role_map()
+        print("Motor role map: {}".format(self.role_to_phys), flush=True)
+
+        # Auto-detect sensor ports across in1..in4 (Color=in1, Gyro=in2, NXTCam-v5=in3 by default)
+        detected_sensors = self._scan_sensor_drivers()
+        self.color_port = detected_sensors.get("lego-ev3-color", int(color_port))
+        self.gyro_port = detected_sensors.get("lego-ev3-gyro", int(gyro_port))
+        self.cam_port = detected_sensors.get("ms-nxtcam5", int(cam_port))
+        self.color_sensor = None
+        self.gyro = None
+        self.gyro_offset = 0
+        self.nxtcam = None
+
+        if ColorSensor is not None:
             try:
-                m = motor_cls(out_port)
-                m.stop_action = default_stop
-                m.stop(stop_action="brake")
-                self.motors[key] = m
+                cs = ColorSensor(INPUT_PORT_MAP.get(self.color_port, "in{}".format(self.color_port)))
+                try:
+                    cs.mode = "COL-COLOR"
+                except Exception:
+                    pass
+                self.color_sensor = cs
+                print("Color sensor ready on in{}".format(self.color_port), flush=True)
             except Exception as err:
-                print("Motor {} ({}) unavailable: {}".format(key, role, err), flush=True)
-                self.motors[key] = None
+                print("Color sensor (in{}) unavailable: {}".format(self.color_port, err), flush=True)
+
+        if GyroSensor is not None:
+            try:
+                g = GyroSensor(INPUT_PORT_MAP.get(self.gyro_port, "in{}".format(self.gyro_port)))
+                try:
+                    g.mode = "GYRO-G&A"
+                except Exception:
+                    pass
+                self.gyro = g
+                print("Gyro sensor ready on in{}".format(self.gyro_port), flush=True)
+            except Exception as err:
+                print("Gyro sensor (in{}) unavailable: {}".format(self.gyro_port, err), flush=True)
+
+        if self.cam_port not in (self.gyro_port, self.color_port):
+            self.nxtcam = NXTCamV5(port_num=self.cam_port)
+        else:
+            self.nxtcam = None
+            print("NXTCam-v5 skipped (port in{} is in use by another sensor)".format(self.cam_port), flush=True)
 
         try:
             self.sound = Sound() if Sound is not None else None
         except Exception:
             self.sound = None
+
+    def _scan_sensor_drivers(self):
+        found = {}
+        base = "/sys/class/lego-sensor"
+        if not os.path.isdir(base):
+            return found
+        for name in sorted(os.listdir(base)):
+            sdir = os.path.join(base, name)
+            try:
+                with open(os.path.join(sdir, "address"), "r") as f:
+                    addr = f.read().strip()
+                with open(os.path.join(sdir, "driver_name"), "r") as f:
+                    drv = f.read().strip()
+                for pnum in (1, 2, 3, 4):
+                    if "in{}".format(pnum) in addr:
+                        found[drv] = pnum
+                        break
+            except Exception:
+                continue
+        return found
+
+    def _scan_motor_drivers(self):
+        found = {}
+        base = "/sys/class/tacho-motor"
+        if not os.path.isdir(base):
+            return found
+        for name in os.listdir(base):
+            mdir = os.path.join(base, name)
+            try:
+                with open(os.path.join(mdir, "address"), "r") as f:
+                    addr = f.read().strip()
+                with open(os.path.join(mdir, "driver_name"), "r") as f:
+                    drv = f.read().strip()
+                for phys in ORDERED_PHYS_PORTS:
+                    if addr.endswith(phys):
+                        found[phys] = drv
+                        break
+            except Exception:
+                continue
+        return found
+
+    def _apply_role_map(self):
+        for key in VALID_PORTS:
+            phys = self.role_to_phys.get(key, "out" + key)
+            m = self.phys_motors.get(phys)
+            self.motors[key] = m
+            if m is not None:
+                try:
+                    m.stop_action = self.default_stops[key]
+                except Exception:
+                    pass
+
+    def motor_map_snapshot(self):
+        return dict(self.role_to_phys)
+
+    def set_motor_map(self, swap_drive=False, swap_mech=False, explicit_map=None):
+        self.stop_all(stop_action="brake")
+        new_map = dict(self.role_to_phys)
+        if isinstance(explicit_map, dict):
+            for k, v in explicit_map.items():
+                lk = str(k).strip().upper()
+                pv = str(v).strip()
+                if not pv.startswith("out") and pv.upper() in VALID_PORTS:
+                    pv = "out" + pv.upper()
+                if lk in VALID_PORTS and pv in PHYS_OUTPUT_MAP:
+                    new_map[lk] = pv
+        if swap_drive:
+            new_map["B"], new_map["C"] = new_map["C"], new_map["B"]
+        if swap_mech:
+            new_map["A"], new_map["D"] = new_map["D"], new_map["A"]
+        self.role_to_phys = new_map
+        self._apply_role_map()
+        print("Updated motor role map: {}".format(self.role_to_phys), flush=True)
+        return self.motor_map_snapshot()
 
     def get_motor(self, port):
         key = str(port).strip().upper()
@@ -150,10 +795,13 @@ class ForkliftHardware(object):
 
     def motor_snapshot(self, port):
         m = self.motors.get(port)
+        phys = self.role_to_phys.get(port, "out" + port)
+        mtype = self.phys_types.get(phys)
         if m is None:
             return {
-                "port": "out" + port,
+                "port": phys,
                 "role": self.roles[port],
+                "motor_type": mtype,
                 "connected": False,
                 "pos": 0,
                 "speed": 0,
@@ -164,8 +812,9 @@ class ForkliftHardware(object):
         except Exception:
             stalled = False
         return {
-            "port": "out" + port,
+            "port": phys,
             "role": self.roles[port],
+            "motor_type": mtype,
             "connected": True,
             "pos": int(m.position),
             "speed": int(m.speed),
@@ -175,6 +824,100 @@ class ForkliftHardware(object):
 
     def all_snapshots(self):
         return {key: self.motor_snapshot(key) for key in VALID_PORTS}
+
+    def gyro_snapshot(self):
+        port_lbl = "in{}".format(self.gyro_port)
+        if self.gyro is None:
+            return {"port": port_lbl, "connected": False, "angle": 0, "raw_angle": 0, "rate": 0}
+        try:
+            angle, rate = self.gyro.angle_and_rate
+            raw_a = int(angle)
+            return {
+                "port": port_lbl,
+                "connected": True,
+                "angle": raw_a - self.gyro_offset,
+                "raw_angle": raw_a,
+                "rate": int(rate),
+            }
+        except Exception as err:
+            return {
+                "port": port_lbl,
+                "connected": False,
+                "angle": 0,
+                "raw_angle": 0,
+                "rate": 0,
+                "error": str(err),
+            }
+
+    def reset_gyro(self, hard=False):
+        if self.gyro is None:
+            raise RuntimeError("Gyro sensor on in{} is not connected".format(self.gyro_port))
+        if hard:
+            try:
+                self.gyro.reset()
+            except Exception:
+                try:
+                    self.gyro.mode = "GYRO-CAL"
+                    time.sleep(0.1)
+                except Exception:
+                    pass
+            try:
+                self.gyro.mode = "GYRO-G&A"
+            except Exception:
+                pass
+            self.gyro_offset = 0
+        else:
+            angle, _ = self.gyro.angle_and_rate
+            self.gyro_offset = int(angle)
+        return self.gyro_snapshot()
+
+    def nxtcam_snapshot(self):
+        if self.nxtcam is None:
+            return {
+                "port": "in{}".format(self.cam_port),
+                "connected": False,
+                "count": 0,
+                "blobs": [],
+                "error": "Not initialized",
+            }
+        return self.nxtcam.snapshot()
+
+    def nxtcam_command(self, command):
+        if self.nxtcam is None:
+            raise RuntimeError("NXTCam-v5 not initialized")
+        return self.nxtcam.send_command(command)
+
+    def color_snapshot(self):
+        port_lbl = "in{}".format(self.color_port)
+        if self.color_sensor is None:
+            return {"port": port_lbl, "connected": False, "color_id": 0, "color_name": "Offline"}
+        try:
+            cid = int(self.color_sensor.color)
+            return {
+                "port": port_lbl,
+                "connected": True,
+                "color_id": cid,
+                "color_name": COLOR_NAMES.get(cid, "Unknown ({})".format(cid)),
+            }
+        except Exception as err:
+            return {
+                "port": port_lbl,
+                "connected": False,
+                "color_id": 0,
+                "color_name": "Error",
+                "error": str(err),
+            }
+
+    def all_sensor_snapshots(self):
+        return {
+            "color": self.color_snapshot(),
+            "gyro": self.gyro_snapshot(),
+            "nxtcam": self.nxtcam_snapshot(),
+        }
+
+    def close(self):
+        if self.nxtcam is not None:
+            self.nxtcam.close()
 
     def beep(self, freq=650, duration_ms=110):
         if self.sound is not None:
@@ -219,12 +962,29 @@ class ForkliftAgent(object):
             "sync_kp": round(self.sync_kp, 3),
         }
 
+    def _sensor_snapshots(self):
+        fn = getattr(self.hw, "all_sensor_snapshots", None)
+        if fn is None:
+            return {}
+        try:
+            return fn()
+        except Exception as err:
+            return {"error": str(err)}
+
+    def _motor_map(self):
+        fn = getattr(self.hw, "motor_map_snapshot", None)
+        if fn is None:
+            return {"A": "outA", "B": "outB", "C": "outC", "D": "outD"}
+        return fn()
+
     def send_hello(self):
         self.send({
             "type": "hello",
             "protocol": PROTOCOL_VERSION,
             "device": "ev3_forklift_lab",
             "motors": self.hw.all_snapshots(),
+            "motor_map": self._motor_map(),
+            "sensors": self._sensor_snapshots(),
             "drive_config": self._drive_config_dict(),
         })
 
@@ -300,8 +1060,63 @@ class ForkliftAgent(object):
                 "ok": True,
                 "state": self._state_label(),
                 "motors": self.hw.all_snapshots(),
+                "motor_map": self._motor_map(),
+                "sensors": self._sensor_snapshots(),
                 "drive_config": self._drive_config_dict(),
             })
+            return
+
+        if msg_type == "set_motor_map":
+            fn = getattr(self.hw, "set_motor_map", None)
+            if fn is None:
+                self.send({"type": "error", "id": msg_id, "error": "Motor remapping not supported"})
+                return
+            try:
+                self._stop_all(stop_action="brake")
+                new_map = fn(
+                    swap_drive=bool(msg.get("swap_drive", False)),
+                    swap_mech=bool(msg.get("swap_mech", False)),
+                    explicit_map=msg.get("map"),
+                )
+                self.send({
+                    "type": "ack",
+                    "id": msg_id,
+                    "ok": True,
+                    "motor_map": new_map,
+                    "motors": self.hw.all_snapshots(),
+                })
+            except Exception as err:
+                self.send({"type": "error", "id": msg_id, "error": str(err)})
+            return
+
+        if msg_type == "reset_gyro":
+            try:
+                hard = bool(msg.get("hard", False))
+                gyro_snap = self.hw.reset_gyro(hard=hard)
+                self.send({
+                    "type": "ack",
+                    "id": msg_id,
+                    "ok": True,
+                    "gyro": gyro_snap,
+                    "sensors": self._sensor_snapshots(),
+                })
+            except Exception as err:
+                self.send({"type": "error", "id": msg_id, "error": str(err)})
+            return
+
+        if msg_type == "nxtcam_cmd":
+            try:
+                cmd = msg.get("command", "")
+                res = self.hw.nxtcam_command(cmd)
+                self.send({
+                    "type": "ack",
+                    "id": msg_id,
+                    "ok": True,
+                    "result": res,
+                    "sensors": self._sensor_snapshots(),
+                })
+            except Exception as err:
+                self.send({"type": "error", "id": msg_id, "error": str(err)})
             return
 
         if msg_type == "set_drive_config":
@@ -662,13 +1477,14 @@ class ForkliftAgent(object):
                 self._finish_jog(port, "timeout")
                 continue
 
-        # Periodic 4-motor telemetry
+        # Periodic 4-motor + sensor telemetry
         if self.telemetry_enabled and now >= self.next_telemetry:
             self.next_telemetry = now + self.telemetry_interval
             self.send({
                 "type": "telemetry",
                 "state": self._state_label(),
                 "motors": self.hw.all_snapshots(),
+                "sensors": self._sensor_snapshots(),
             })
 
     def run(self):
@@ -704,25 +1520,34 @@ def parse_args():
     parser = argparse.ArgumentParser(description="Standalone G1 EV3 Forklift Motor Lab Agent")
     parser.add_argument("--host", default=DEFAULT_PC_HOST, help="PC server IP")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT, help="PC server TCP port")
+    parser.add_argument("--color-port", type=int, default=DEFAULT_COLOR_PORT, help="EV3 input port for Color (default 1)")
+    parser.add_argument("--gyro-port", type=int, default=DEFAULT_GYRO_PORT, help="EV3 input port for Gyro (default 2)")
+    parser.add_argument("--cam-port", type=int, default=DEFAULT_CAM_PORT, help="EV3 input port for NXTCam-v5 (default 3)")
     return parser.parse_args()
 
 
 def main():
     args = parse_args()
-    print("Initializing G1 Forklift motors (A, B, C, D)...", flush=True)
-    hw = ForkliftHardware()
+    print(
+        "Initializing G1 Forklift motors (A-D) & sensors (Color=in{}, Gyro=in{}, Cam=in{})...".format(
+            args.color_port, args.gyro_port, args.cam_port
+        ),
+        flush=True,
+    )
+    hw = ForkliftHardware(gyro_port=args.gyro_port, cam_port=args.cam_port, color_port=args.color_port)
     print("Connecting to {}:{}...".format(args.host, args.port), flush=True)
     try:
         sock = socket.create_connection((args.host, args.port), timeout=10)
         sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         try:
             agent = ForkliftAgent(sock, hw)
-            print("Connected! Waiting for JSON motor lab commands.", flush=True)
+            print("Connected! Waiting for JSON motor & sensor lab commands.", flush=True)
             agent.run()
         finally:
             sock.close()
     finally:
         hw.stop_all(stop_action="coast")
+        hw.close()
         print("Forklift agent stopped cleanly.", flush=True)
 
 

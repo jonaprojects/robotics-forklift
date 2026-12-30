@@ -66,6 +66,17 @@ class FakeForkliftHardware:
         self.motors = {p: FakeMotor(p) for p in ("A", "B", "C", "D")}
         self.roles = {"A": "lift", "B": "left_drive", "C": "right_drive", "D": "gripper"}
         self.default_stops = {"A": "hold", "B": "brake", "C": "brake", "D": "hold"}
+        self.role_to_phys = {"A": "outB", "B": "outA", "C": "outD", "D": "outC"}
+        self.color_id = 5
+        self.color_name = "Red"
+        self.gyro_raw_angle = 45
+        self.gyro_offset = 0
+        self.gyro_rate = 0
+        self.nxtcam_tracking = True
+        self.nxtcam_mode = "object"
+        self.nxtcam_blobs = [
+            {"color": 1, "x1": 70, "y1": 80, "x2": 100, "y2": 110, "cx": 85.0, "cy": 95.0, "w": 30, "h": 30, "area": 900}
+        ]
 
     def get_motor(self, port: str):
         key = str(port).strip().upper()
@@ -112,7 +123,7 @@ class FakeForkliftHardware:
         m = self.motors[port]
         m.advance()
         return {
-            "port": "out" + port,
+            "port": self.role_to_phys[port],
             "role": self.roles[port],
             "connected": True,
             "pos": int(m.position),
@@ -121,8 +132,77 @@ class FakeForkliftHardware:
             "count_per_rot": 360,
         }
 
+    def motor_map_snapshot(self) -> dict:
+        return dict(self.role_to_phys)
+
+    def set_motor_map(self, swap_drive=False, swap_mech=False, explicit_map=None) -> dict:
+        if isinstance(explicit_map, dict):
+            self.role_to_phys.update(explicit_map)
+        if swap_drive:
+            self.role_to_phys["B"], self.role_to_phys["C"] = self.role_to_phys["C"], self.role_to_phys["B"]
+            self.motors["B"], self.motors["C"] = self.motors["C"], self.motors["B"]
+        if swap_mech:
+            self.role_to_phys["A"], self.role_to_phys["D"] = self.role_to_phys["D"], self.role_to_phys["A"]
+            self.motors["A"], self.motors["D"] = self.motors["D"], self.motors["A"]
+        return dict(self.role_to_phys)
+
     def all_snapshots(self) -> dict:
         return {p: self.motor_snapshot(p) for p in ("A", "B", "C", "D")}
+
+    def reset_gyro(self, hard: bool = False) -> dict:
+        if hard:
+            self.gyro_raw_angle = 0
+            self.gyro_offset = 0
+        else:
+            self.gyro_offset = self.gyro_raw_angle
+        return self.all_sensor_snapshots()["gyro"]
+
+    def nxtcam_command(self, command: str) -> dict:
+        cmd = str(command).strip().lower()
+        if cmd == "enable":
+            self.nxtcam_tracking = True
+        elif cmd == "disable":
+            self.nxtcam_tracking = False
+        elif cmd == "object_mode":
+            self.nxtcam_mode = "object"
+        elif cmd == "line_mode":
+            self.nxtcam_mode = "line"
+        elif cmd == "reconnect":
+            self.nxtcam_tracking = True
+        else:
+            raise ValueError(f"Unknown NXTCam command: {command}")
+        return {"command": cmd, "ok": True}
+
+    def all_sensor_snapshots(self) -> dict:
+        return {
+            "color": {
+                "port": "in1",
+                "connected": True,
+                "color_id": self.color_id,
+                "color_name": self.color_name,
+            },
+            "gyro": {
+                "port": "in2",
+                "connected": True,
+                "angle": self.gyro_raw_angle - self.gyro_offset,
+                "raw_angle": self.gyro_raw_angle,
+                "rate": self.gyro_rate,
+            },
+            "nxtcam": {
+                "port": "in3",
+                "connected": True,
+                "i2c_bus": 5,
+                "i2c_addr": "0x01",
+                "vendor": "mndsnsrs",
+                "device_id": "NXTCam5",
+                "firmware": "V5.0",
+                "tracking": self.nxtcam_tracking,
+                "mode": self.nxtcam_mode,
+                "count": len(self.nxtcam_blobs) if self.nxtcam_tracking else 0,
+                "blobs": list(self.nxtcam_blobs) if self.nxtcam_tracking else [],
+                "error": None,
+            },
+        }
 
     def beep(self, freq=650, duration_ms=110) -> None:
         pass
@@ -164,6 +244,9 @@ class ForkliftLabTest(unittest.TestCase):
         tree = ast.parse(src)
         for node in ast.walk(tree):
             self.assertNotIsInstance(node, ast.JoinedStr, "No f-strings allowed on EV3 Python 3.5")
+            self.assertNotIsInstance(node, ast.AnnAssign, "No variable annotations allowed on EV3 Python 3.5")
+            if hasattr(ast, "NamedExpr"):
+                self.assertNotIsInstance(node, ast.NamedExpr, "No walrus operator allowed on EV3 Python 3.5")
 
     def test_jog_release_reset_and_stall_cutoff(self) -> None:
         info = self.bridge.get_info()
@@ -192,7 +275,7 @@ class ForkliftLabTest(unittest.TestCase):
 
     def test_flask_ui_renders(self) -> None:
         app = create_app(self.bridge)
-        for path in ("/", "/sequences"):
+        for path in ("/", "/drive", "/sequences"):
             r = app.test_client().get(path)
             self.assertEqual(r.status_code, 200)
 
@@ -228,6 +311,52 @@ class ForkliftLabTest(unittest.TestCase):
         time.sleep(0.05)
         self.assertAlmostEqual(self.hw.motors["B"].speed, 27.0)
         self.assertAlmostEqual(self.hw.motors["C"].speed, 30.0)
+
+    def test_live_sensors_color_gyro_and_nxtcam(self) -> None:
+        info = self.bridge.get_info()
+        sensors = info["sensors"]
+        self.assertEqual(sensors["color"]["port"], "in1")
+        self.assertEqual(sensors["color"]["color_id"], 5)
+        self.assertEqual(sensors["color"]["color_name"], "Red")
+        self.assertEqual(sensors["gyro"]["port"], "in2")
+        self.assertEqual(sensors["gyro"]["angle"], 45)
+        self.assertEqual(sensors["nxtcam"]["port"], "in3")
+        self.assertEqual(sensors["nxtcam"]["count"], 1)
+        self.assertEqual(sensors["nxtcam"]["blobs"][0]["color"], 1)
+
+        # Software zero gyro via bridge & verify REST endpoints
+        ack_zero = self.bridge.reset_gyro(hard=False)
+        self.assertTrue(ack_zero["ok"])
+        self.assertEqual(ack_zero["gyro"]["angle"], 0)
+        self.assertEqual(ack_zero["gyro"]["raw_angle"], 45)
+
+        # NXTCam disable/enable via Flask API
+        app = create_app(self.bridge)
+        client = app.test_client()
+        r_off = client.post("/api/nxtcam/cmd", json={"command": "disable"})
+        self.assertEqual(r_off.status_code, 200)
+        self.assertFalse(r_off.get_json()["sensors"]["nxtcam"]["tracking"])
+
+        r_on = client.post("/api/nxtcam/cmd", json={"command": "enable"})
+        self.assertEqual(r_on.status_code, 200)
+        self.assertTrue(r_on.get_json()["sensors"]["nxtcam"]["tracking"])
+
+        r_cal = client.post("/api/gyro/reset", json={"hard": True})
+        self.assertEqual(r_cal.status_code, 200)
+        self.assertEqual(r_cal.get_json()["gyro"]["raw_angle"], 0)
+
+    def test_motor_map_swap(self) -> None:
+        info = self.bridge.get_info()
+        self.assertEqual(info["motor_map"]["B"], "outA")
+        self.assertEqual(info["motor_map"]["C"], "outD")
+        app = create_app(self.bridge)
+        r = app.test_client().post("/api/motor/map", json={"swap_drive": True, "swap_mech": True})
+        self.assertEqual(r.status_code, 200)
+        body = r.get_json()
+        self.assertEqual(body["motor_map"]["B"], "outD")
+        self.assertEqual(body["motor_map"]["C"], "outA")
+        self.assertEqual(body["motor_map"]["A"], "outC")
+        self.assertEqual(body["motor_map"]["D"], "outB")
 
 
 if __name__ == "__main__":
