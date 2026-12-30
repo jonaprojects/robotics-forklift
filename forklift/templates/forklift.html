@@ -262,7 +262,7 @@
       <section class="card">
         <div class="card-head">
           <div>
-            <div class="port-badge"><span class="port-tag">IN 2</span><span class="motor-name">Gyro Sensor</span></div>
+            <div class="port-badge"><span class="port-tag" id="labGyroPortTag">IN 4</span><span class="motor-name">Gyro Sensor</span></div>
             <div class="motor-note">Rear yaw heading</div>
           </div>
           <span class="pill" style="padding:3px 9px; font-size:0.74rem;" id="labGyroStatus">offline</span>
@@ -280,8 +280,8 @@
       <section class="card">
         <div class="card-head">
           <div>
-            <div class="port-badge"><span class="port-tag mech">IN 3</span><span class="motor-name">NXTCam-v5</span></div>
-            <div class="motor-note" id="labCamMeta">Waiting for NXTCam-v5 on in3…</div>
+            <div class="port-badge"><span class="port-tag mech" id="labCamPortTag">IN 2</span><span class="motor-name">NXTCam-v5</span></div>
+            <div class="motor-note" id="labCamMeta">Waiting for NXTCam-v5…</div>
           </div>
           <div style="display:flex; gap:6px; align-items:center;">
             <span class="pill" style="padding:3px 9px; font-size:0.74rem;" id="labCamStatus">offline</span>
@@ -394,8 +394,9 @@
         <canvas id="target-map" width="720" height="480" role="img" aria-label="NXTCam detection map"></canvas>
         <div class="hint">240 × 160 px · Center (120, 80) · Dashed line marks the work area</div>
         <div class="map-key">
-          <label style="color:#61deff">Cyan <select id="cyan-id"><option value="">Off</option></select></label>
+          <label style="color:#60a5fa">Blue <select id="cyan-id"><option value="">Off</option></select></label>
           <label style="color:#ffad59">Orange <select id="orange-id"><option value="">Off</option></select></label>
+          <label style="color:#4ade80">Green <select id="green-id"><option value="">Off</option></select></label>
           <label><input type="checkbox" id="raw-targets"> Show all</label>
         </div>
         <ol class="sensor-objects" id="camera-objects" aria-label="Tracked objects and bounds"></ol>
@@ -847,7 +848,7 @@
     },true);
 
     const mapCanvas = document.getElementById("target-map");
-    const labels = ["cyan-id", "orange-id"].map(id => document.getElementById(id));
+    const labels = ["cyan-id", "orange-id", "green-id"].map(id => document.getElementById(id));
     const labelKey = "forklift.nxtcam.cubeLabels";
     const rawTargets = document.getElementById("raw-targets");
     const frame = {width:240, height:160, workTop:80};
@@ -861,6 +862,7 @@
     [0,1,2,3,4,5,6,7,8,16,32,64,128].forEach(addProfile);
     labels[0].value = "16";
     labels[1].value = "32";
+    labels[2].value = "64";
     try {
       const saved = JSON.parse(localStorage.getItem(labelKey));
       labels.forEach((select, i) => {
@@ -871,14 +873,15 @@
       });
     } catch (_) {}
     labels.forEach((select, i) => select.addEventListener("change", () => {
-      const other = labels[1-i];
-      if (select.value === other.value) other.value = "";
+      labels.forEach((other, j) => {
+        if (j !== i && select.value && select.value === other.value) other.value = "";
+      });
       try { localStorage.setItem(labelKey, JSON.stringify(labels.map(s => s.value))); } catch (_) {}
     }));
 
     function profile(id) {
       const index = labels.findIndex(s => s.value === String(id));
-      return {name:["Cyan","Orange"][index] || "Other", ink:["#61deff","#ffad59"][index] || "#b3bfd4"};
+      return {name:["Blue","Orange","Green"][index] || "Other", ink:["#60a5fa","#ffad59","#4ade80"][index] || "#b3bfd4"};
     }
 
     function cameraTargets(camera, count, showAll) {
@@ -1053,6 +1056,54 @@
       const gyroReady = connected && gyro?.connected && !gyro.error;
       document.getElementById("gyro-angle").textContent = gyroReady && Number.isFinite(gyro.angle) ? `${gyro.angle}°` : "—";
       document.getElementById("gyro-rate").textContent = gyroReady && Number.isFinite(gyro.rate) ? `${gyro.rate}°/s` : "—";
+
+      // Keep top live sensor strip synchronized with live telemetry
+      const fmtIn = p => p ? p.toUpperCase().replace("IN", "IN ") : "IN ?";
+      const EV3_COLOR_HEX = {
+        0: "#1e293b", 1: "#090d16", 2: "#2563eb", 3: "#16a34a",
+        4: "#eab308", 5: "#dc2626", 6: "#f8fafc", 7: "#78350f",
+      };
+      const colOk = Boolean(connected && color?.connected && !color.error);
+      if (color?.port) document.getElementById("labColorPortTag").textContent = fmtIn(color.port);
+      const labColSt = document.getElementById("labColorStatus");
+      labColSt.textContent = colOk ? "ready" : "offline";
+      labColSt.style.color = colOk ? "#34d399" : "#64748b";
+      const cid = colOk ? (color.color_id ?? 0) : 0;
+      document.getElementById("labColorName").textContent = colOk ? (color.color_name || "No Color") : "Offline";
+      document.getElementById("labColorId").textContent = `ID: ${cid}`;
+      document.getElementById("labColorSwatch").style.background = EV3_COLOR_HEX[cid] || "#1e293b";
+
+      if (gyro?.port) document.getElementById("labGyroPortTag").textContent = fmtIn(gyro.port);
+      const labGyroSt = document.getElementById("labGyroStatus");
+      labGyroSt.textContent = gyroReady ? "ready" : "offline";
+      labGyroSt.style.color = gyroReady ? "#34d399" : "#64748b";
+      document.getElementById("labGyroAngle").textContent = gyroReady && Number.isFinite(gyro.angle) ? `${gyro.angle}°` : "0°";
+      document.getElementById("labGyroRate").textContent = gyroReady && Number.isFinite(gyro.rate) ? `${gyro.rate}°/s` : "0°/s";
+
+      if (camera?.port) document.getElementById("labCamPortTag").textContent = fmtIn(camera.port);
+      const labCamSt = document.getElementById("labCamStatus");
+      labCamSt.textContent = cameraReady ? (camera.tracking ? "tracking" : "paused") : "offline";
+      labCamSt.style.color = cameraReady ? "#34d399" : (camera?.error ? "#fca5a5" : "#64748b");
+      const idStr = [camera?.vendor, camera?.device_id, camera?.firmware].filter(Boolean).join(" ") || "NXTCam-v5";
+      document.getElementById("labCamMeta").textContent = cameraReady
+        ? `${idStr} (${camera.port} · ${camera.count ?? 0} raw blob(s))`
+        : (camera?.error ? `Error: ${camera.error}` : "Waiting for NXTCam-v5…");
+      const labBlobsEl = document.getElementById("labCamBlobs");
+      const rawBlobs = cameraReady && Array.isArray(camera.blobs) ? camera.blobs : [];
+      if (!rawBlobs.length) {
+        labBlobsEl.textContent = cameraReady ? "No blobs detected." : "Camera offline.";
+      } else {
+        labBlobsEl.replaceChildren(...rawBlobs.map((b, i) => {
+          const p = profile(b.color);
+          const row = document.createElement("div");
+          row.style.color = p.ink;
+          const w = b.w ?? (b.x2 - b.x1), h = b.h ?? (b.y2 - b.y1);
+          const cx = b.cx ?? Math.round((b.x1 + b.x2) / 2), cy = b.cy ?? Math.round((b.y1 + b.y2) / 2);
+          const area = b.area ?? (w * h);
+          row.textContent = `#${i + 1} C${b.color} (${p.name}) · cx=${cx} cy=${cy} · ${w}×${h} (A=${area})`;
+          return row;
+        }));
+      }
     }
 
     async function pollStatus() {
