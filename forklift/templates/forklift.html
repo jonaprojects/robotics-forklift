@@ -35,10 +35,16 @@
       color: var(--text);
       font-family: var(--font-sans);
     }
+    body {
+      display: grid;
+      height: 100vh;
+      height: 100dvh;
+      grid-template-rows: auto minmax(0, 1fr);
+      grid-template-columns: minmax(0, 1fr);
+    }
     .topbar {
-      position: sticky;
-      top: 0;
-      z-index: 30;
+      max-height: 40vh;
+      overflow: auto;
       display: flex;
       align-items: center;
       justify-content: space-between;
@@ -101,7 +107,7 @@
     }
     input[type="range"] { accent-color: var(--accent); cursor: pointer; }
 
-    .container { max-width: 1340px; margin: 0 auto; padding: 20px 24px 36px; }
+    .container { overflow: auto; scroll-padding: 16px; padding: 20px max(16px, calc(50% - 646px)) 36px; }
     .motors-grid {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -113,8 +119,29 @@
       grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.3fr);
       gap: 16px;
     }
+    .sensor-grid {
+      display: grid;
+      grid-template-columns: minmax(0, 1.4fr) repeat(2, minmax(0, 1fr));
+      gap: 16px;
+      margin-top: 18px;
+    }
+    #target-map {
+      display:block; width:100%; max-width:470px; margin:12px auto;
+      background:#09101f; border:1px solid #32405a; border-radius:10px;
+    }
+    .map-key {display:flex; flex-wrap:wrap; gap:12px; margin:10px 0; font-size:.85rem}
+    .map-key select {background:#111a2a; color:inherit; border:1px solid #43516a; padding:4px; border-radius:5px}
+    .map-key label { display:inline-flex; align-items:center; gap:5px; }
+    .sensor-objects li { margin:6px 0; }
+    .sensor-objects {
+      margin: 8px 0 0;
+      padding-inline-start: 24px;
+      font: 0.8rem var(--font-mono);
+      color: var(--text-sec);
+      overflow-wrap: anywhere;
+    }
     @media (max-width: 960px) {
-      .motors-grid, .bottom-grid { grid-template-columns: 1fr; }
+      .motors-grid, .bottom-grid, .sensor-grid { grid-template-columns: 1fr; }
     }
 
     .card {
@@ -153,6 +180,10 @@
     .stat-label { font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
     .stat-val { font-family: var(--font-mono); font-size: 1.04rem; font-weight: 600; margin-top: 2px; }
 
+    .pick-readings { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,205px),1fr)); gap:8px; margin:12px 0; }
+    .pick-readings .stat-val { font-size:.85rem; overflow-wrap:anywhere; }
+    #pick-phase { color:var(--accent,#56cbff); }
+    #pick-reason { font-family:inherit; }
     .ctrl-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 10px; }
     .step-btn { flex: 1; min-width: 90px; font-weight: 600; }
     .hold-btn { flex: 1; min-width: 90px; background: #1e293b; border-color: #475569; }
@@ -263,6 +294,76 @@
         <div class="log" id="msgLog"></div>
       </section>
     </div>
+    <section class="card" id="pickup-trial" style="margin-top:18px">
+      <div class="motor-name">Cube pickup · Camera and color sensor</div>
+      <p class="hint">Start unlocks after two stable orange readings. Aim within ±6 px. Clear both sides and the path ahead. Open jaws. Click once to track and center. A close, centered exit starts straight travel. The expected color triggers braking, confirmation and jaw closure. Stop cancels. <span id="pick-limits">Waiting for agent</span>. No forward time or distance cap. If the sensor keeps seeing black the robot can keep moving. Supervise on a clear floor away from edges and stairs. Keep this tab in focus and press Space to stop.</p>
+      <div class="map-key">
+        <label>Close D <select id="pick-angle"><option value="15">−15°</option><option value="30" selected>−30°</option><option value="45">−45°</option><option value="60">−60°</option></select></label>
+        <label><input id="pick-clear" type="checkbox" checked autocomplete="off"> Start confirms clear floor away from edges · jaws open · hands clear</label>
+        <button type="button" id="pick-toggle" disabled style="touch-action:manipulation;user-select:none;background:#9a4909;color:white">Start pickup</button>
+        <button type="button" id="pick-stop" style="background:#a32c32;color:white">Stop</button>
+      </div>
+      <div class="pick-readings">
+        <div class="stat"><div class="stat-label">Pickup state</div><div class="stat-val" id="pick-phase">—</div></div>
+        <div class="stat"><div class="stat-label">Target · camera / sensor ID</div><div class="stat-val" id="pick-target">—</div></div>
+        <div class="stat"><div class="stat-label">Camera target</div><div class="stat-val" id="pick-camera">—</div></div>
+        <div class="stat"><div class="stat-label">Horizontal error</div><div class="stat-val" id="pick-error">—</div></div>
+        <div class="stat"><div class="stat-label">Color sensor</div><div class="stat-val" id="pick-color">—</div></div>
+        <div class="stat"><div class="stat-label">Final travel · B / C</div><div class="stat-val" id="pick-travel">—</div></div>
+        <div class="stat"><div class="stat-label">Motor speeds · °/s</div><div class="stat-val" id="pick-speed">—</div></div>
+        <div class="stat"><div class="stat-label">Gripper D</div><div class="stat-val" id="pick-jaw">—</div></div>
+        <div class="stat"><div class="stat-label">Stop reason</div><div class="stat-val" id="pick-reason">—</div></div>
+      </div>
+      <div class="hint" id="pick-steps"></div>
+      <div role="status" id="pick-status">Waiting for trial agent</div>
+      <div class="hint" id="pick-feedback"></div>
+    </section>
+    <section class="sensor-grid" aria-label="Sensor telemetry">
+      <section class="card" aria-labelledby="camera-title">
+        <div class="card-head">
+          <div>
+            <div class="motor-name" id="camera-title">NXTCam Tracking</div>
+            <div class="motor-note" id="camera-status">Waiting for telemetry</div>
+          </div>
+          <span class="port-tag" id="camera-port" hidden></span>
+        </div>
+        <div class="stat-val" id="camera-count">—</div>
+        <div class="hint" id="camera-mode"></div>
+        <div id="camera-recovery" hidden>
+          <button type="button" id="camera-retry">Reconnect camera</button>
+          <span class="hint" id="camera-result" role="status"></span>
+        </div>
+        <canvas id="target-map" width="720" height="480" role="img" aria-label="NXTCam detection map"></canvas>
+        <div class="hint">240 × 160 px · Center (120, 80) · Dashed line marks the work area</div>
+        <div class="map-key">
+          <label style="color:#61deff">Cyan <select id="cyan-id"><option value="">Off</option></select></label>
+          <label style="color:#ffad59">Orange <select id="orange-id"><option value="">Off</option></select></label>
+          <label><input type="checkbox" id="raw-targets"> Show all</label>
+        </div>
+        <ol class="sensor-objects" id="camera-objects" aria-label="Tracked objects and bounds"></ol>
+      </section>
+      <section class="card" aria-labelledby="color-title">
+        <div class="card-head">
+          <div>
+            <div class="motor-name" id="color-title">Color Sensor</div>
+            <div class="motor-note" id="color-status">Waiting for telemetry</div>
+          </div>
+          <span class="port-tag" id="color-port" hidden></span>
+        </div>
+        <div class="stat"><div class="stat-label">Detected Color</div><div class="stat-val" id="color-value">—</div></div>
+      </section>
+      <section class="card" aria-labelledby="gyro-title">
+        <div class="card-head">
+          <div>
+            <div class="motor-name" id="gyro-title">Gyroscope</div>
+            <div class="motor-note" id="gyro-status">Waiting for telemetry</div>
+          </div>
+          <span class="port-tag" id="gyro-port" hidden></span>
+        </div>
+        <div class="stat"><div class="stat-label">Angle</div><div class="stat-val" id="gyro-angle">—</div></div>
+        <div class="stat"><div class="stat-label">Rotation Rate</div><div class="stat-val" id="gyro-rate">—</div></div>
+      </section>
+    </section>
   </main>
 
   <script>
@@ -285,7 +386,7 @@
         body: JSON.stringify(body),
       });
       const data = await r.json();
-      lastResult.textContent = JSON.stringify(data);
+      if (body.type !== "pickup_hold") lastResult.textContent = JSON.stringify(data);
       return data;
     }
 
@@ -538,6 +639,7 @@
     });
 
     async function emergencyStop() {
+      clearPickup();
       holdPort = null; driveDir = null;
       clearInterval(holdTimer); clearInterval(driveTimer);
       await postJson("/api/stop", { port: "all", stop_action: "brake" });
@@ -559,13 +661,349 @@
       }
     });
 
+    const pickToggle = document.getElementById("pick-toggle");
+    const pickReady = document.getElementById("pick-clear");
+    const pickAngle = document.getElementById("pick-angle");
+    const feedback = document.getElementById("pick-feedback");
+    let pickup = null, pickEligible = false, lastPickData = 0;
+    function clearPickup() {
+
+      pickup = null;
+      pickToggle.textContent = "Start pickup";
+      pickToggle.style.background = "#9a4909";
+      pickEligible = false;
+      pickReady.disabled = pickAngle.disabled = false;
+      pickToggle.disabled = true;
+    }
+    function cancelPickup() {
+      if (!pickup) return;
+      clearPickup();
+      fetch("/api/stop", {method:"POST",keepalive:true,headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({port:"drive",stop_action:"brake"})}).catch(()=>{});
+    }
+    function pickupStatus(data) {
+      const s = data?.status, trial = s?.sensors?.pickup;
+      const cam = s?.sensors?.nxtcam, color = s?.sensors?.color;
+      lastPickData = (s?.updated_at || 0)*1000;
+      const live = s?.connected && trial && Date.now()-lastPickData < 1000;
+      const valid = live && color?.connected && !color.error && cam?.connected && !cam.error && cam.tracking;
+      const idle = s?.state === "idle" && !data.sequence?.running;
+      const sensorOK = valid && color.port === trial.sensor_port && Number.isInteger(color.color_id);
+      const background = sensorOK && trial.background?.includes(color.color_id);
+      pickEligible = !!(background && idle && trial.sensor_stop === true && trial.stable === true && !trial.active && Number.isFinite(trial.target_x));
+      if (pickup && (!sensorOK || data.sequence?.running)) cancelPickup();
+      if (!pickup) pickToggle.disabled = !(pickReady.checked && pickEligible);
+      const put = (key, value) => {
+        document.getElementById("pick-"+key).textContent = live ? value ?? "—" : "—";
+      };
+      const remembered = trial?.active && trial.state !== "TRACK_AND_ALIGN";
+      const delta = !remembered && live && Number.isFinite(trial.target_x)
+        ? trial.target_x-trial.center : trial?.error_px;
+      const visible = Number.isFinite(trial?.target_x);
+      const travel = trial?.travel_deg || [0,0];
+      const speed = p => s?.motors?.[p]?.connected ? s.motors[p].speed : "—";
+      put("phase",trial?.state);
+      put("steps",trial?.steps?.join(" → ") || "");
+      put("target",trial?.target_name + " · " + trial?.camera_id + " / " + trial?.expected_id);
+      put("camera",!cam?.connected || cam.error || !cam.tracking ? "Unavailable" :
+          visible ? (trial.active || trial.stable ? "Detected · X " : "Verifying · X ") + trial.target_x : "No unique target");
+      put("error",Number.isFinite(delta) ? (delta>0 ? "+" : "") + delta + " px" +
+          (visible && !remembered ? "" : " · last") : "—");
+      put("color",sensorOK ? color.port.toUpperCase() + " · " + color.color_name + " (" +
+          color.color_id + ") · " + Math.min(trial.matches || 0,trial.confirm_samples) + "/" +
+          trial.confirm_samples : "Unavailable");
+      put("travel",travel.join("° / ") + "°");
+      put("speed",["A","B","C","D"].map(p=>p+" "+speed(p)).join(" · "));
+      put("jaw",!s?.motors?.D?.connected ? "Offline" : s.motors.D.stalled ? "Stalled" :
+          !trial?.active && speed("D") ? "Moving" : trial?.jaw);
+      const colors = trial?.recent?.[0]?.colors;
+      const samples = colors && !trial.active ? Object.values(colors).reduce((n,c)=>n+c,0) : 0;
+      put("reason",(trial?.stop_reason || "—") + (samples ?
+          " | IN3 target " + (colors[trial.expected_id] || 0) + "/" + samples : ""));
+      put("limits",trial?.sensor_stop ? "Sensor stop · " + trial.final_speed + "°/s" : "Waiting for updated agent");
+      document.getElementById("pick-status").textContent = !live ? "Waiting for trial agent"
+        : !sensorOK ? "Check camera and color sensor" : trial.active ? trial.note
+        : !background ? "Place the sensor over the calibrated background" : trial.hint;
+    }
+    pickReady.addEventListener("change", () => { pickToggle.disabled = !(pickReady.checked && pickEligible); });
+    document.getElementById("pick-stop").addEventListener("click", emergencyStop);
+    async function pulsePick(run) {
+      if (pickup !== run) return;
+      if (document.hidden || Date.now()-lastPickData > 1000) {
+        cancelPickup(); return;
+      }
+      try {
+        // Only the initial arm waits for an acknowledgement. A slow round trip
+        // must not block the next heartbeat. Bound backpressure to two requests.
+        if (run.token) {
+          setTimeout(()=>pulsePick(run),80);
+          if (run.pending >= 2) return;
+        }
+        const msg = run.token ? {type:"pickup_hold",token:run.token,seq:++run.seq} : {type:"pickup_arm",angle:Number(pickAngle.value),clear_floor:pickReady.checked,sensor_stop:true};
+        run.pending++;
+        const reply = await postJson("/api/raw",msg);
+        run.pending--;
+        if (pickup !== run) return;
+        if (!reply.ok || !reply.token || (run.token && reply.token !== run.token)) {
+          feedback.textContent = reply.error === "Expired hold" ? "Pickup ended. See pickup state and stop reason." : reply.error || "Trial stopped";
+          clearPickup(); return;
+        }
+        if (msg.type==="pickup_arm") {
+          run.token = reply.token;
+          setTimeout(()=>pulsePick(run),0);
+        }
+      } catch (_) {
+        if (pickup === run) { feedback.textContent="Connection failed"; cancelPickup(); }
+      }
+    }
+    pickToggle.addEventListener("click", e => {
+      if (!e.isTrusted) return;
+      if (pickup) {
+        cancelPickup();
+        feedback.textContent = "Stop requested";
+        return;
+      }
+      if (!pickEligible || !pickReady.checked || pickToggle.disabled ||
+          document.hidden || Date.now()-lastPickData >= 1000) return;
+      pickAngle.disabled = pickReady.disabled = true;
+      pickToggle.textContent = "Stop pickup";
+      pickToggle.style.background = "#b42332";
+      feedback.textContent = "";
+      const run = {pending:0,seq:0};
+      pickup = run;
+      pulsePick(run);
+    });
+    window.addEventListener("blur",cancelPickup);
+    window.addEventListener("pagehide",cancelPickup);
+    document.addEventListener("visibilitychange",()=>{ if (document.hidden) cancelPickup(); });
+    window.addEventListener("keydown",e=>{
+      if (e.repeat && e.code === "Enter" && e.target === pickToggle) e.preventDefault();
+      if (pickup && (e.code==="Escape" || e.code==="Space")) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        emergencyStop();
+      }
+    },true);
+
+    const mapCanvas = document.getElementById("target-map");
+    const labels = ["cyan-id", "orange-id"].map(id => document.getElementById(id));
+    const labelKey = "forklift.nxtcam.cubeLabels";
+    const rawTargets = document.getElementById("raw-targets");
+    const frame = {width:240, height:160, workTop:80};
+    function addProfile(id) {
+      for (const select of labels) {
+        if (![...select.options].some(o => o.value === String(id))) {
+          select.add(new Option("ID " + id, String(id)));
+        }
+      }
+    }
+    [0,1,2,3,4,5,6,7,8,16,32,64,128].forEach(addProfile);
+    labels[0].value = "16";
+    labels[1].value = "32";
+    try {
+      const saved = JSON.parse(localStorage.getItem(labelKey));
+      labels.forEach((select, i) => {
+        if (saved?.[i] === "" || /^[0-9]{1,3}$/.test(saved?.[i])) {
+          if (saved[i]) addProfile(saved[i]);
+          select.value = saved[i];
+        }
+      });
+    } catch (_) {}
+    labels.forEach((select, i) => select.addEventListener("change", () => {
+      const other = labels[1-i];
+      if (select.value === other.value) other.value = "";
+      try { localStorage.setItem(labelKey, JSON.stringify(labels.map(s => s.value))); } catch (_) {}
+    }));
+
+    function profile(id) {
+      const index = labels.findIndex(s => s.value === String(id));
+      return {name:["Cyan","Orange"][index] || "Other", ink:["#61deff","#ffad59"][index] || "#b3bfd4"};
+    }
+
+    function cameraTargets(camera, count, showAll) {
+      if (!count || !camera?.tracking || !Array.isArray(camera.blobs)) return [];
+      const targets = [];
+      for (const b of camera.blobs.slice(0, count)) {
+        if (!b || ![b.x1,b.y1,b.x2,b.y2,b.color].every(Number.isInteger)
+            || b.color < 0 || b.color > 255 || b.x1 < 0 || b.y1 < 0
+            || b.x2 > frame.width || b.y2 > frame.height || b.x1 > b.x2 || b.y1 > b.y2) continue;
+        addProfile(b.color);
+        const w = b.x2-b.x1, h = b.y2-b.y1;
+        const cx = b.x1+w/2, cy = b.y1+h/2;
+        const {name, ink} = profile(b.color);
+        // Suppress reflections and background patches above the tabletop.
+        if (!showAll && b.color === 32 && cy <= 87 && w >= 65 && w >= 1.5*h) continue;
+        if (!showAll && (name === "Other" || cy < frame.workTop || w*h < 400
+            || w < h*0.45 || w > h*2.2)) continue;
+        if (!showAll && targets.some(t => t.color === b.color && t.cx === cx && t.cy === cy && t.w === w && t.h === h)) continue;
+        targets.push({...b, w,h,cx,cy,name,ink,dx:cx-frame.width/2,dy:cy-frame.height/2});
+      }
+      if (showAll) return targets;
+      // Keep edge-only candidates when a cube first enters the frame.
+      const inside = b => b.x1 > 0 && b.x2 < frame.width - 1;
+      const interiorColors = new Set(targets.filter(inside).map(b => b.color));
+      return targets.filter(b => inside(b) || (b.y1 >= frame.workTop && !interiorColors.has(b.color)));
+    }
+
+    function drawTargets(targets, message) {
+      const ctx = mapCanvas.getContext("2d");
+      if (!ctx) return;
+      const {width,height,workTop} = frame;
+      ctx.setTransform(3,0,0,3,0,0);
+      ctx.clearRect(0,0,width,height);
+      ctx.fillStyle = "#12344c55";
+      if (!rawTargets.checked) ctx.fillRect(0,workTop,width,height-workTop);
+      ctx.lineWidth = 0.5;
+      ctx.strokeStyle = "#253958";
+      for (let x=0; x<width; x+=40) {
+        for (let y=0; y<height; y+=40) ctx.strokeRect(x,y,40,40);
+      }
+      ctx.strokeStyle = "#8196b3";
+      ctx.setLineDash([3,3]);
+      ctx.beginPath();
+      ctx.moveTo(width/2,0); ctx.lineTo(width/2,height);
+      ctx.moveTo(0,workTop); ctx.lineTo(width,workTop);
+      ctx.stroke(); ctx.setLineDash([]);
+      ctx.textAlign = "center";
+      ctx.font = "bold 8px monospace";
+      if (!targets.length) {
+        ctx.fillStyle = "#09101f";
+        ctx.fillRect(46,103,148,18);
+        ctx.fillStyle = "#b5c9e6";
+        ctx.fillText(message,120,115);
+      }
+      targets.forEach(({x1,y1,w,h,cx,cy,ink,name},i) => {
+        ctx.lineWidth = 1.3;
+        ctx.strokeStyle = ink;
+        ctx.fillStyle = ink+"24";
+        ctx.fillRect(x1,y1,w,h); ctx.strokeRect(x1,y1,w,h);
+        ctx.fillStyle = ink;
+        ctx.beginPath(); ctx.arc(cx,cy,2,0,2*Math.PI); ctx.fill();
+        const tag = rawTargets.checked ? String(i+1) : (i+1)+" "+name;
+        const tw = ctx.measureText(tag).width+7;
+        const left = Math.min(x1,width-tw), top = y1>=13 ? y1-12 : y1;
+        ctx.fillRect(left,top,tw,12);
+        ctx.fillStyle = "#061121";
+        ctx.fillText(tag,left+tw/2,top+9);
+      });
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.arc(120,80,4,0,Math.PI*2);
+      ctx.moveTo(112,80); ctx.lineTo(128,80);
+      ctx.moveTo(120,72); ctx.lineTo(120,88);
+      ctx.stroke();
+    }
+
+    const retryCamera = document.getElementById("camera-retry");
+    const cameraResult = document.getElementById("camera-result");
+    let retryPending = false;
+    const cameraRetryKey = "forklift.in2.lastAttempt";
+    let idleErrorSince = 0;
+    let autoTried = false;
+    function considerCameraRetry(st, cam, stopped) {
+      const now = Date.now();
+      const fresh = st?.connected && now - st.updated_at*1000 >= 0 && now - st.updated_at*1000 < 1200;
+      if (fresh && cam?.connected && !cam.error) autoTried = false;
+      if (!fresh || !stopped || st.state !== "idle" || document.hidden || retryPending ||
+          cam?.port !== "in2" || cam.error !== "Sensor(ev3-ports:in2) is no longer connected" ||
+          !["A","B","C","D"].every(p => st.motors[p].connected && !st.motors[p].stalled)) {
+        idleErrorSince = 0;
+        return;
+      }
+      if (autoTried || !navigator.locks) return;
+      if (!idleErrorSince) idleErrorSince = now;
+      if (now - idleErrorSince < 5000) return;
+      autoTried = true;
+      // Coordinate visible lab tabs. Leave further attempts to the manual button.
+      navigator.locks.request(cameraRetryKey, {ifAvailable:true}, async lock => {
+        if (!lock || !idleErrorSince || retryCamera.disabled || document.hidden ||
+            Date.now() - st.updated_at*1000 >= 1200) return;
+        if (Date.now() - Number(localStorage.getItem(cameraRetryKey)) < 30000) return;
+        await reconnectCamera();
+      }).catch(() => { cameraResult.textContent = "Use Reconnect camera to retry."; });
+    }
+    function showRecovery(st) {
+      const cam = st?.sensors?.nxtcam;
+      const available = st?.connected && Date.now() - st.updated_at*1000 < 2500 &&
+        cam?.port === "in2" && (cam.error || !cam.connected);
+      document.getElementById("camera-recovery").hidden = !available;
+      const stopped = ["A","B","C","D"].every(port => st?.motors?.[port]?.speed === 0);
+      considerCameraRetry(st, cam, stopped);
+      retryCamera.disabled = !available || retryPending || !stopped;
+      if (!available) cameraResult.textContent = "";
+      else if (!stopped) cameraResult.textContent = "Wait for the motors to stop.";
+      else if (cameraResult.textContent === "Wait for the motors to stop.") cameraResult.textContent = "";
+    }
+    retryCamera.addEventListener("click", reconnectCamera);
+    async function reconnectCamera() {
+      if (retryCamera.disabled || retryPending) return;
+      autoTried = true;
+      try { localStorage.setItem(cameraRetryKey, String(Date.now())); } catch (_) {}
+      retryPending = retryCamera.disabled = true;
+      cameraResult.textContent = "Reconnecting…";
+      try {
+        const reply = await postJson("/api/raw", {type:"nxtcam_cmd", command:"reconnect"});
+        cameraResult.textContent = reply.ok ? "Waiting for live data…" : reply.error || "Check the IN2 cable.";
+      } catch (_) {
+        cameraResult.textContent = "Connection failed. Check IN2 and retry.";
+      } finally {
+        retryPending = false;
+      }
+    }
+
+    function renderSensors(connected, sensors = {}) {
+      const camera = sensors.nxtcam;
+      const color = sensors.color;
+      const gyro = sensors.gyro;
+
+      for (const [name, sensor] of [["camera", camera], ["color", color], ["gyro", gyro]]) {
+        const port = document.getElementById(`${name}-port`);
+        port.hidden = !connected || !sensor?.port;
+        port.textContent = port.hidden ? "" : sensor.port.toUpperCase();
+        document.getElementById(`${name}-status`).textContent = !connected ? "EV3 disconnected"
+          : !sensor ? "No sensor data"
+          : sensor.error ? `Sensor error: ${sensor.error}`
+          : sensor.connected ? "Connected" : "Disconnected";
+      }
+
+      const cameraReady = connected && camera?.connected && !camera.error;
+      const count = cameraReady && Number.isInteger(camera.count) ? camera.count : null;
+      const targets = cameraTargets(camera, count, rawTargets.checked);
+      const state = count === null ? "No live data" : !camera.tracking ? "Tracking paused"
+        : !count ? "No targets detected" : !targets.length ? "No matching targets" : "";
+      document.getElementById("camera-count").textContent = state ||
+        targets.length + (rawTargets.checked ? " detections" : " cube candidates");
+      document.getElementById("camera-mode").textContent = count === null ? "" :
+        "Mode: " + camera.mode + " · " + count + " raw · " +
+        (rawTargets.checked ? "All detections" : "Lower half · ≥ 400 px² · aspect 0.45–2.2 · Side edges filtered");
+      drawTargets(targets, state);
+      const signed = v => (v>0 ? "+" : "") + v;
+      document.getElementById("camera-objects").replaceChildren(...targets.map(b => {
+        const row = document.createElement("li");
+        row.style.color = b.ink;
+        row.textContent = b.name + " ID " + b.color + " · " + Math.hypot(b.dx,b.dy).toFixed(1) +
+          " px from center · ΔX " + signed(b.dx) + " · ΔY " + signed(b.dy) +
+          " · (" + b.x1 + ", " + b.y1 + ")–(" + b.x2 + ", " + b.y2 + ")";
+        return row;
+      }));
+
+      document.getElementById("color-value").textContent = connected && color?.connected && !color.error
+        ? color.color_name ?? "—" : "—";
+      const gyroReady = connected && gyro?.connected && !gyro.error;
+      document.getElementById("gyro-angle").textContent = gyroReady && Number.isFinite(gyro.angle) ? `${gyro.angle}°` : "—";
+      document.getElementById("gyro-rate").textContent = gyroReady && Number.isFinite(gyro.rate) ? `${gyro.rate}°/s` : "—";
+    }
+
     async function pollStatus() {
       try {
         const data = await fetch("/api/status").then(r => r.json());
         const st = data.status;
+        pickupStatus(data);
+        showRecovery(st);
+        renderSensors(st.connected && Date.now() - st.updated_at * 1000 < 2500, st.sensors);
         document.getElementById("connDot").className = "led" + (st.connected ? " ok" : "");
         document.getElementById("connText").textContent = st.connected ? `Connected (${st.peer})` : `Waiting for EV3 (${st.listen})…`;
-        if (st.connected && !trimSyncedToEv3) { pushDriveConfig(); }
+        if (st.connected && !trimSyncedToEv3 && !["#camera-title","#pickup-trial"].includes(location.hash) && !st.sensors?.pickup?.active) { pushDriveConfig(); }
         if (!st.connected) { trimSyncedToEv3 = false; }
         document.getElementById("listenInfo").textContent = `TCP Bridge listening on ${st.listen}`;
 
@@ -588,7 +1026,7 @@
           return `<div class="log-row ${item.dir}"><span class="tag">${tag}</span><span>${JSON.stringify(item.msg)}</span></div>`;
         }).join("");
         logEl.scrollTop = logEl.scrollHeight;
-      } catch (_) {}
+      } catch (_) { pickupStatus(null); showRecovery(null); renderSensors(false); }
     }
     setInterval(pollStatus, 250);
     pollStatus();
