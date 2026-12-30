@@ -1194,6 +1194,9 @@ class ForkliftAgent(object):
             port = msg.get("port", "all")
             try:
                 self.hw.reset_encoder(port)
+                for key in ("B", "C"):
+                    if str(port).upper() in (key, "ALL") and key in self.active_runs:
+                        self.active_runs[key].pop("forward_origin", None)
                 self.send({
                     "type": "ack",
                     "id": msg_id,
@@ -1213,16 +1216,35 @@ class ForkliftAgent(object):
             return
 
         if msg_type == "drive":
-            # Synchronized B+C continuous drive test (applies left/right ratio when driving straight)
             if self.active_drive is not None:
                 self._finish_drive("preempted")
             left = clamp_speed(msg.get("left", 0))
             right = clamp_speed(msg.get("right", 0))
+            timeout = max(0.1, min(3.0, float(msg.get("timeout", 0.35))))
+            now = time.monotonic()
+            sync_forward = left > 0.0 and left == right and self.encoder_sync and self.sync_kp > 0.0
             if left != 0.0 and left == right:
                 left = clamp_speed(left * self.left_ratio)
                 right = clamp_speed(right * self.right_ratio)
-            timeout = max(0.1, min(3.0, float(msg.get("timeout", 0.35))))
-            now = time.monotonic()
+            forward_origin = None
+            if sync_forward and all(self.hw.motors.get(port) is not None for port in ("B", "C")):
+                pos_b = int(self.hw.motors["B"].position)
+                pos_c = int(self.hw.motors["C"].position)
+                run_b = self.active_runs.get("B", {})
+                run_c = self.active_runs.get("C", {})
+                ratios = (self.left_ratio, self.right_ratio)
+                origin = run_b.get("forward_origin")
+                if (origin is not None and origin is run_c.get("forward_origin")
+                        and origin[2] == ratios and now < min(run_b["deadline"], run_c["deadline"])):
+                    forward_origin = origin
+                    correction = self._encoder_correction(pos_b - origin[0], pos_c - origin[1], 1.0)
+                    # A correction must not stop or reverse either wheel on a forward hold.
+                    limit = min(left, right) / 2.0
+                    correction = max(-limit, min(limit, correction))
+                    left = clamp_speed(left - correction)
+                    right = clamp_speed(right + correction)
+                else:
+                    forward_origin = (pos_b, pos_c, ratios)
             for p, spd in (("B", left), ("C", right)):
                 if self.hw.motors.get(p) is None:
                     continue
@@ -1238,6 +1260,7 @@ class ForkliftAgent(object):
                         "deadline": now + timeout,
                         "stop_action": "brake",
                         "stall_protect": False,
+                        "forward_origin": forward_origin,
                     }
             self.send({"type": "ack", "id": msg_id, "ok": True, "state": self._state_label()})
             return
@@ -1408,6 +1431,11 @@ class ForkliftAgent(object):
             }
         self.send({"type": "ack", "id": msg_id, "ok": True, "port": port, "state": self._state_label()})
 
+    def _encoder_correction(self, delta_b, delta_c, direction):
+        ratio = self.left_ratio / max(self.right_ratio, 0.1)
+        error = (delta_b - delta_c * ratio) * direction
+        return max(-10.0, min(10.0, self.sync_kp * error))
+
     def tick(self):
         now = time.monotonic()
 
@@ -1453,9 +1481,7 @@ class ForkliftAgent(object):
                 cmd_r = drv["base_right"] * ramp
                 if drv["is_straight"] and self.encoder_sync and self.sync_kp > 0.0:
                     # Target: delta_b / left_ratio == delta_c / right_ratio
-                    ratio = self.left_ratio / max(self.right_ratio, 0.1)
-                    err = (delta_b - delta_c * ratio) * drv["direction"]
-                    corr = max(-10.0, min(10.0, self.sync_kp * err))
+                    corr = self._encoder_correction(delta_b, delta_c, drv["direction"])
                     cmd_l = clamp_speed(cmd_l - corr * drv["direction"])
                     cmd_r = clamp_speed(cmd_r + corr * drv["direction"])
                 self.hw.start_continuous("B", cmd_l)

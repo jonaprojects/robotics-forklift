@@ -54,6 +54,7 @@ class ForkliftBridge:
         self._peer_addr: tuple[str, int] | None = None
         self._hello: dict[str, Any] | None = None
         self._state = "disconnected"
+        self._sensors: dict[str, Any] = {}
         self._motors: dict[str, dict[str, Any]] = {
             p: {"port": f"out{p}", "connected": False, "pos": 0, "speed": 0, "stalled": False}
             for p in VALID_PORTS
@@ -130,8 +131,7 @@ class ForkliftBridge:
                 "state": self._state,
                 "hello": self._hello,
                 "motors": {k: dict(v) for k, v in self._motors.items()},
-                "motor_map": dict(self._motor_map),
-                "sensors": json.loads(json.dumps(self._sensors)),
+                "sensors": dict(self._sensors),
                 "drive_config": dict(self._drive_config),
                 "updated_at": self._updated_at,
             }
@@ -182,6 +182,7 @@ class ForkliftBridge:
             self._connected = False
             self._peer_addr = None
             self._state = "disconnected"
+            self._sensors.clear()
             for evt, box in list(self._pending.values()):
                 box["error"] = "EV3 forklift disconnected"
                 evt.set()
@@ -233,6 +234,10 @@ class ForkliftBridge:
                 self._updated_at = round(time.time(), 3)
             if "drive_config" in msg and isinstance(msg["drive_config"], dict):
                 self._drive_config = dict(msg["drive_config"])
+            if isinstance(msg.get("sensors"), dict):
+                self._sensors = msg["sensors"]
+            elif msg_type == "hello":
+                self._sensors = {}
             if msg_type == "hello":
                 self._hello = msg
                 self._state = "idle"
